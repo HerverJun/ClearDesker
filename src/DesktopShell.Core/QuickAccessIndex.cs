@@ -1,5 +1,12 @@
 namespace DesktopShell.Core;
 
+public enum QuickAccessTargetKind
+{
+    Item,
+    StandardBoxFolder,
+    PortalCurrentFolder
+}
+
 public sealed record QuickAccessEntry(
     string DisplayName,
     string Path,
@@ -7,7 +14,9 @@ public sealed record QuickAccessEntry(
     ItemKind Kind,
     string Detail,
     DateTimeOffset ModifiedUtc,
-    string SearchText = "");
+    string SearchText = "",
+    QuickAccessTargetKind TargetKind = QuickAccessTargetKind.Item,
+    string? SourceBoxId = null);
 
 public static class QuickAccessEntryFactory
 {
@@ -29,6 +38,34 @@ public static class QuickAccessEntryFactory
             item.Kind,
             detailOverride ?? detail,
             item.ModifiedUtc);
+    }
+
+    public static QuickAccessEntry FromStandardBoxFolder(string boxId, string boxTitle, string path, DateTimeOffset modifiedUtc)
+    {
+        return new QuickAccessEntry(
+            $"{boxTitle} folder",
+            path,
+            boxTitle,
+            ItemKind.Directory,
+            "box folder",
+            modifiedUtc,
+            $"box folder managed backing {boxTitle} {path}",
+            QuickAccessTargetKind.StandardBoxFolder,
+            boxId);
+    }
+
+    public static QuickAccessEntry FromPortalCurrentFolder(string boxId, string boxTitle, string currentPath, string displayPath, DateTimeOffset modifiedUtc)
+    {
+        return new QuickAccessEntry(
+            $"{boxTitle} current folder",
+            currentPath,
+            boxTitle,
+            ItemKind.Directory,
+            "portal folder",
+            modifiedUtc,
+            $"portal current folder {boxTitle} {displayPath} {currentPath}",
+            QuickAccessTargetKind.PortalCurrentFolder,
+            boxId);
     }
 
     private static string FormatSize(long bytes)

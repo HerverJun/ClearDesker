@@ -6,7 +6,8 @@ namespace DesktopShell.Storage;
 
 public sealed class SqliteStateStore
 {
-    private const int CurrentSchemaVersion = 3;
+    private const int CurrentSchemaVersion = 4;
+    public const int DefaultAuditRetention = 5000;
 
     private static readonly JsonSerializerOptions SerializerOptions = new()
     {
@@ -15,6 +16,7 @@ public sealed class SqliteStateStore
     };
 
     private readonly string _databasePath;
+    private readonly int _auditRetention;
     private readonly SemaphoreSlim _writeLock = new(1, 1);
 
     public SqliteStateStore(AppDataPaths paths)
@@ -23,9 +25,15 @@ public sealed class SqliteStateStore
         paths.EnsureCreated();
     }
 
-    public SqliteStateStore(string databasePath)
+    public SqliteStateStore(string databasePath, int auditRetention = DefaultAuditRetention)
     {
+        if (auditRetention < 1)
+        {
+            throw new ArgumentOutOfRangeException(nameof(auditRetention), "At least one audit event must be retained.");
+        }
+
         _databasePath = databasePath;
+        _auditRetention = auditRetention;
     }
 
     public async Task InitializeAsync(CancellationToken cancellationToken = default)
@@ -53,7 +61,7 @@ public sealed class SqliteStateStore
         await using var connection = OpenConnection();
         await using var command = connection.CreateCommand();
         command.CommandText = """
-            SELECT id, workspace_id, title, kind, x, y, width, height, state, sort_mode, view_mode, style_json, portal_path, z_index
+            SELECT id, workspace_id, title, kind, x, y, width, height, state, sort_mode, view_mode, is_locked, style_json, portal_path, z_index
             FROM box
             WHERE workspace_id = $workspaceId
             ORDER BY z_index, title COLLATE NOCASE;
@@ -64,7 +72,7 @@ public sealed class SqliteStateStore
         await using var reader = await command.ExecuteReaderAsync(cancellationToken).ConfigureAwait(false);
         while (await reader.ReadAsync(cancellationToken).ConfigureAwait(false))
         {
-            var styleJson = reader.GetString(11);
+            var styleJson = reader.GetString(12);
             var style = JsonSerializer.Deserialize<BoxStyle>(styleJson, SerializerOptions) ?? new BoxStyle();
             boxes.Add(new BoxDefinition
             {
@@ -76,9 +84,10 @@ public sealed class SqliteStateStore
                 State = (BoxState)reader.GetInt32(8),
                 SortMode = (SortMode)reader.GetInt32(9),
                 ViewMode = (BoxViewMode)reader.GetInt32(10),
+                IsLocked = reader.GetInt32(11) == 1,
                 Style = style,
-                PortalPath = reader.IsDBNull(12) ? null : reader.GetString(12),
-                ZIndex = reader.GetInt32(13)
+                PortalPath = reader.IsDBNull(13) ? null : reader.GetString(13),
+                ZIndex = reader.GetInt32(14)
             });
         }
 
@@ -93,8 +102,8 @@ public sealed class SqliteStateStore
         {
             await using var command = connection.CreateCommand();
             command.CommandText = """
-                INSERT INTO box (id, workspace_id, title, kind, x, y, width, height, state, sort_mode, view_mode, style_json, portal_path, z_index, updated_utc)
-                VALUES ($id, $workspaceId, $title, $kind, $x, $y, $width, $height, $state, $sortMode, $viewMode, $styleJson, $portalPath, $zIndex, $updatedUtc)
+                INSERT INTO box (id, workspace_id, title, kind, x, y, width, height, state, sort_mode, view_mode, is_locked, style_json, portal_path, z_index, updated_utc)
+                VALUES ($id, $workspaceId, $title, $kind, $x, $y, $width, $height, $state, $sortMode, $viewMode, $isLocked, $styleJson, $portalPath, $zIndex, $updatedUtc)
                 ON CONFLICT(id) DO UPDATE SET
                     workspace_id = excluded.workspace_id,
                     title = excluded.title,
@@ -106,6 +115,7 @@ public sealed class SqliteStateStore
                     state = excluded.state,
                     sort_mode = excluded.sort_mode,
                     view_mode = excluded.view_mode,
+                    is_locked = excluded.is_locked,
                     style_json = excluded.style_json,
                     portal_path = excluded.portal_path,
                     z_index = excluded.z_index,
@@ -122,6 +132,7 @@ public sealed class SqliteStateStore
             Add(command, "$state", (int)box.State);
             Add(command, "$sortMode", (int)box.SortMode);
             Add(command, "$viewMode", (int)box.ViewMode);
+            Add(command, "$isLocked", box.IsLocked ? 1 : 0);
             Add(command, "$styleJson", JsonSerializer.Serialize(box.Style, SerializerOptions));
             Add(command, "$portalPath", box.PortalPath);
             Add(command, "$zIndex", box.ZIndex);
@@ -406,6 +417,7 @@ public sealed class SqliteStateStore
             Add(command, "$failureReason", auditEvent.FailureReason);
             Add(command, "$reason", auditEvent.Reason);
             await command.ExecuteNonQueryAsync(cancellationToken).ConfigureAwait(false);
+            await PruneAuditEventsAsync(connection, _auditRetention, cancellationToken).ConfigureAwait(false);
         }).ConfigureAwait(false);
     }
 
@@ -443,6 +455,19 @@ public sealed class SqliteStateStore
         return events;
     }
 
+    public async Task PruneAuditEventsAsync(int keepLatest, CancellationToken cancellationToken = default)
+    {
+        if (keepLatest < 1)
+        {
+            throw new ArgumentOutOfRangeException(nameof(keepLatest), "At least one audit event must be retained.");
+        }
+
+        await ExecuteWriteAsync(async connection =>
+        {
+            await PruneAuditEventsAsync(connection, keepLatest, cancellationToken).ConfigureAwait(false);
+        }).ConfigureAwait(false);
+    }
+
     private async Task InitializeDatabaseAsync(CancellationToken cancellationToken)
     {
         await using var connection = OpenConnection();
@@ -474,6 +499,12 @@ public sealed class SqliteStateStore
         if (version < 3)
         {
             await ApplyVersion3Async(connection, cancellationToken).ConfigureAwait(false);
+            version = 3;
+        }
+
+        if (version < 4)
+        {
+            await ApplyVersion4Async(connection, cancellationToken).ConfigureAwait(false);
         }
     }
 
@@ -502,6 +533,7 @@ public sealed class SqliteStateStore
                 state INTEGER NOT NULL,
                 sort_mode INTEGER NOT NULL,
                 view_mode INTEGER NOT NULL DEFAULT 0,
+                is_locked INTEGER NOT NULL DEFAULT 0,
                 style_json TEXT NOT NULL,
                 portal_path TEXT NULL,
                 z_index INTEGER NOT NULL DEFAULT 0,
@@ -583,7 +615,7 @@ public sealed class SqliteStateStore
             INSERT OR IGNORE INTO workspace (id, name, is_default, created_utc)
             VALUES ('workspace-default', 'Default', 1, strftime('%Y-%m-%dT%H:%M:%fZ', 'now'));
 
-            PRAGMA user_version = 3;
+            PRAGMA user_version = 4;
             """;
 
         await using var command = connection.CreateCommand();
@@ -617,6 +649,32 @@ public sealed class SqliteStateStore
             );
             PRAGMA user_version = 3;
             """;
+        await command.ExecuteNonQueryAsync(cancellationToken).ConfigureAwait(false);
+    }
+
+    private static async Task ApplyVersion4Async(SqliteConnection connection, CancellationToken cancellationToken)
+    {
+        await using var command = connection.CreateCommand();
+        command.CommandText = """
+            ALTER TABLE box ADD COLUMN is_locked INTEGER NOT NULL DEFAULT 0;
+            PRAGMA user_version = 4;
+        """;
+        await command.ExecuteNonQueryAsync(cancellationToken).ConfigureAwait(false);
+    }
+
+    private static async Task PruneAuditEventsAsync(SqliteConnection connection, int keepLatest, CancellationToken cancellationToken)
+    {
+        await using var command = connection.CreateCommand();
+        command.CommandText = """
+            DELETE FROM audit_log
+            WHERE rowid NOT IN (
+                SELECT rowid
+                FROM audit_log
+                ORDER BY timestamp_utc DESC, rowid DESC
+                LIMIT $keepLatest
+            );
+            """;
+        Add(command, "$keepLatest", keepLatest);
         await command.ExecuteNonQueryAsync(cancellationToken).ConfigureAwait(false);
     }
 

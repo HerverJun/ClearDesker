@@ -18,7 +18,8 @@ namespace DesktopShell.App;
 public enum QuickAccessAction
 {
     Open,
-    RevealInExplorer
+    RevealInExplorer,
+    CopyPath
 }
 
 public sealed class QuickAccessDialog : Window
@@ -54,6 +55,7 @@ public sealed class QuickAccessDialog : Window
 
         buttons.Children.Add(CreateButton("Open", (_, _) => Commit(QuickAccessAction.Open), isDefault: true));
         buttons.Children.Add(CreateButton("Location", (_, _) => Commit(QuickAccessAction.RevealInExplorer)));
+        buttons.Children.Add(CreateButton("Copy Path", (_, _) => Commit(QuickAccessAction.CopyPath)));
         buttons.Children.Add(CreateButton("Close", (_, _) => DialogResult = false, isCancel: true));
 
         _status.Margin = new Thickness(0, 0, 0, 8);
@@ -82,6 +84,13 @@ public sealed class QuickAccessDialog : Window
             if (args.Key == Key.Enter)
             {
                 Commit(QuickAccessAction.Open);
+                args.Handled = true;
+            }
+            else if (args.Key == Key.C &&
+                Keyboard.Modifiers.HasFlag(ModifierKeys.Control) &&
+                Keyboard.Modifiers.HasFlag(ModifierKeys.Shift))
+            {
+                Commit(QuickAccessAction.CopyPath);
                 args.Handled = true;
             }
         };

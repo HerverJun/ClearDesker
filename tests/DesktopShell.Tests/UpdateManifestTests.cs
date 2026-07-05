@@ -47,6 +47,29 @@ public sealed class UpdateManifestTests
     }
 
     [Fact]
+    public void Evaluate_ReadsNestedInstallerSignatureWhenTopLevelSignedIsMissing()
+    {
+        const string manifest = """
+            {
+              "product": "HerverDesk",
+              "version": "0.2.0",
+              "installerUrl": "HerverDesk-Setup-0.2.0.exe",
+              "signing": {
+                "installer": {
+                  "isValid": true,
+                  "status": "Valid"
+                }
+              }
+            }
+            """;
+
+        var result = UpdateManifestEvaluator.Evaluate(manifest, currentVersion: "0.1.0-beta");
+
+        Assert.Equal(UpdateCheckStatus.UpdateAvailable, result.Status);
+        Assert.True(result.IsSigned);
+    }
+
+    [Fact]
     public void Evaluate_RejectsDifferentProduct()
     {
         const string manifest = """

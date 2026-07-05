@@ -16,7 +16,15 @@ public sealed class LayoutBackupTests
             Bounds = new BoxBounds(10, 20, 300, 220),
             SortMode = SortMode.ModifiedTime,
             ViewMode = BoxViewMode.CompactList,
-            Style = new BoxStyle { AccentColor = "#123456", HeaderColor = "#234567", BackgroundColor = "#F8F8F8", Opacity = 0.61 }
+            IsLocked = true,
+            Style = new BoxStyle
+            {
+                AccentColor = "#123456",
+                HeaderColor = "#234567",
+                BackgroundColor = "#F8F8F8",
+                BackgroundImagePath = @"C:\Images\portal.jpg",
+                Opacity = 0.61
+            }
         };
         var backup = LayoutBackupCodec.Create(WorkspaceDefaults.DefaultWorkspaceId, "primary:DISPLAY1", [box]);
 
@@ -26,9 +34,15 @@ public sealed class LayoutBackupTests
 
         Assert.Contains("\"kind\": \"portal\"", json);
         Assert.Contains("\"viewMode\": \"compactList\"", json);
+        Assert.Contains("\"isLocked\": true", json);
+        Assert.Contains("\"backgroundImagePath\": \"C:\\\\Images\\\\portal.jpg\"", json);
         Assert.Equal(BoxKind.Portal, loaded.Boxes[0].Kind);
         Assert.Equal(BoxViewMode.CompactList, loaded.Boxes[0].ViewMode);
+        Assert.True(loaded.Boxes[0].IsLocked);
+        Assert.Equal(@"C:\Images\portal.jpg", loaded.Boxes[0].Style.BackgroundImagePath);
         Assert.Equal("workspace-imported", normalized[0].WorkspaceId);
+        Assert.True(normalized[0].IsLocked);
+        Assert.Equal(@"C:\Images\portal.jpg", normalized[0].Style.BackgroundImagePath);
         Assert.Equal(0, normalized[0].ZIndex);
         Assert.Equal(0.61, normalized[0].Style.Opacity);
     }
@@ -130,6 +144,26 @@ public sealed class LayoutBackupTests
         };
 
         Assert.Throws<InvalidDataException>(() => LayoutBackupCodec.Serialize(backup));
+    }
+
+    [Fact]
+    public void LayoutBackupCodec_NormalizeImportedBoxes_MakesStandardBackingFolderNamesUnique()
+    {
+        var backup = new LayoutBackup
+        {
+            Boxes =
+            [
+                new BoxDefinition { Id = "box-one", Title = "A_B", Kind = BoxKind.Standard },
+                new BoxDefinition { Id = "box-two", Title = "A:B", Kind = BoxKind.Standard },
+                new BoxDefinition { Id = "box-portal", Title = "A_B", Kind = BoxKind.Portal }
+            ]
+        };
+
+        var normalized = LayoutBackupCodec.NormalizeImportedBoxes(backup, WorkspaceDefaults.DefaultWorkspaceId);
+
+        Assert.Equal("A_B", normalized[0].Title);
+        Assert.Equal("A:B 2", normalized[1].Title);
+        Assert.Equal("A_B", normalized[2].Title);
     }
 
     [Fact]

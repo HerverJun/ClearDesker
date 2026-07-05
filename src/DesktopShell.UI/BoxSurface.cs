@@ -1,8 +1,10 @@
+using System.IO;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Controls.Primitives;
 using System.Windows.Input;
 using System.Windows.Media;
+using System.Windows.Media.Imaging;
 using DesktopShell.Core;
 
 namespace DesktopShell.UI;
@@ -14,11 +16,15 @@ public enum BoxCommandKind
     ToggleCollapse,
     RefreshPortal,
     NavigatePortalUp,
+    NavigatePortalRoot,
     AddNote,
     CycleOpacity,
     CycleTheme,
+    ChangeBackgroundImage,
     CycleSortMode,
     CycleViewMode,
+    ToggleLock,
+    OpenBackingFolder,
     LoadMoreItems
 }
 
@@ -26,6 +32,7 @@ public enum BoxItemCommandKind
 {
     Open,
     RevealInExplorer,
+    CopyPath,
     Rename,
     ToggleComplete,
     EditNote,
@@ -36,7 +43,7 @@ public sealed record BoxChangedEventArgs(BoxDefinition Box);
 
 public sealed record BoxCommandEventArgs(BoxDefinition Box, BoxCommandKind Command);
 
-public sealed record BoxStatusView(string Message, BoxCommandKind? Command = null, string ActionText = "More");
+public sealed record BoxStatusView(string Message, BoxCommandKind? Command = null, string ActionText = "More", bool IsWarning = false);
 
 public sealed record BoxItemView(
     string DisplayName,
@@ -48,7 +55,8 @@ public sealed record BoxItemView(
     bool IsChecked = false,
     string SearchText = "",
     string? SourceBoxId = null,
-    ImageSource? IconSource = null);
+    ImageSource? IconSource = null,
+    bool CanRename = false);
 
 public sealed record BoxItemActivatedEventArgs(BoxItemView Item);
 
@@ -115,7 +123,7 @@ public sealed class BoxSurface : Canvas
             Height = current.State == BoxState.Collapsed ? 36 : current.Bounds.Height,
             MinWidth = LayoutEngine.MinimumBoxWidth,
             MinHeight = current.State == BoxState.Collapsed ? 36 : LayoutEngine.MinimumBoxHeight,
-            Background = visual.IsLowPresence ? Brushes.Transparent : BrushFrom(current.Style.BackgroundColor, Brushes.WhiteSmoke, visual.BodyOpacity),
+            Background = CreateBoxBackground(current, visual),
             BorderBrush = visual.IsLowPresence ? Brushes.Transparent : BrushFrom(current.Style.AccentColor, Brushes.SeaGreen, Math.Clamp(visual.HeaderOpacity, 0.55, 0.92)),
             BorderThickness = visual.IsBorderless ? new Thickness(0) : new Thickness(1.2),
             CornerRadius = new CornerRadius(visual.IsLowPresence ? 0 : 6),
@@ -170,47 +178,50 @@ public sealed class BoxSurface : Canvas
             Grid.SetRow(content, 1);
             root.Children.Add(content);
 
-            var resizeThumb = new Thumb
+            if (!current.IsLocked)
             {
-                Width = 18,
-                Height = 18,
-                HorizontalAlignment = HorizontalAlignment.Right,
-                VerticalAlignment = VerticalAlignment.Bottom,
-                Cursor = Cursors.SizeNWSE,
-                Background = BrushFrom(current.Style.AccentColor, Brushes.SeaGreen, visual.IsLowPresence ? 0.16 : 0.8),
-                Margin = new Thickness(0, 0, visual.IsLowPresence ? 0 : 2, visual.IsLowPresence ? 0 : 2)
-            };
-            var resizing = false;
-            ApplyResizeGripPresence(resizeThumb, visual, pointerInside: false);
-            border.MouseEnter += (_, _) => ApplyResizeGripPresence(resizeThumb, visual, pointerInside: true);
-            border.MouseLeave += (_, _) =>
-            {
-                if (!resizing)
+                var resizeThumb = new Thumb
                 {
-                    ApplyResizeGripPresence(resizeThumb, visual, pointerInside: false);
-                }
-            };
-            resizeThumb.DragStarted += (_, _) =>
-            {
-                resizing = true;
-                ApplyResizeGripPresence(resizeThumb, visual, pointerInside: true);
-            };
-            resizeThumb.DragDelta += (_, args) =>
-            {
-                var width = Math.Max(LayoutEngine.MinimumBoxWidth, current.Bounds.Width + args.HorizontalChange);
-                var height = Math.Max(LayoutEngine.MinimumBoxHeight, current.Bounds.Height + args.VerticalChange);
-                current = current with { Bounds = current.Bounds with { Width = width, Height = height } };
-                border.Width = width;
-                border.Height = height;
-                PublishChanged(current);
-            };
-            resizeThumb.DragCompleted += (_, _) =>
-            {
-                resizing = false;
-                ApplyResizeGripPresence(resizeThumb, visual, pointerInside: border.IsMouseOver);
-            };
-            Grid.SetRow(resizeThumb, 2);
-            root.Children.Add(resizeThumb);
+                    Width = 18,
+                    Height = 18,
+                    HorizontalAlignment = HorizontalAlignment.Right,
+                    VerticalAlignment = VerticalAlignment.Bottom,
+                    Cursor = Cursors.SizeNWSE,
+                    Background = BrushFrom(current.Style.AccentColor, Brushes.SeaGreen, visual.IsLowPresence ? 0.16 : 0.8),
+                    Margin = new Thickness(0, 0, visual.IsLowPresence ? 0 : 2, visual.IsLowPresence ? 0 : 2)
+                };
+                var resizing = false;
+                ApplyResizeGripPresence(resizeThumb, visual, pointerInside: false);
+                border.MouseEnter += (_, _) => ApplyResizeGripPresence(resizeThumb, visual, pointerInside: true);
+                border.MouseLeave += (_, _) =>
+                {
+                    if (!resizing)
+                    {
+                        ApplyResizeGripPresence(resizeThumb, visual, pointerInside: false);
+                    }
+                };
+                resizeThumb.DragStarted += (_, _) =>
+                {
+                    resizing = true;
+                    ApplyResizeGripPresence(resizeThumb, visual, pointerInside: true);
+                };
+                resizeThumb.DragDelta += (_, args) =>
+                {
+                    var width = Math.Max(LayoutEngine.MinimumBoxWidth, current.Bounds.Width + args.HorizontalChange);
+                    var height = Math.Max(LayoutEngine.MinimumBoxHeight, current.Bounds.Height + args.VerticalChange);
+                    current = current with { Bounds = current.Bounds with { Width = width, Height = height } };
+                    border.Width = width;
+                    border.Height = height;
+                    PublishChanged(current);
+                };
+                resizeThumb.DragCompleted += (_, _) =>
+                {
+                    resizing = false;
+                    ApplyResizeGripPresence(resizeThumb, visual, pointerInside: border.IsMouseOver);
+                };
+                Grid.SetRow(resizeThumb, 2);
+                root.Children.Add(resizeThumb);
+            }
         }
 
         return border;
@@ -247,7 +258,9 @@ public sealed class BoxSurface : Canvas
             statusRow.Children.Add(new TextBlock
             {
                 Text = status.Message,
-                Foreground = lowPresenceMode
+                Foreground = !status.IsWarning
+                    ? new SolidColorBrush(Color.FromRgb(92, 103, 115))
+                    : lowPresenceMode
                     ? new SolidColorBrush(Color.FromRgb(82, 92, 101)) { Opacity = 0.74 }
                     : new SolidColorBrush(Color.FromRgb(141, 44, 44)),
                 FontSize = 12,
@@ -363,6 +376,7 @@ public sealed class BoxSurface : Canvas
             BorderThickness = visual.IsBorderless ? new Thickness(0) : new Thickness(1),
             CornerRadius = new CornerRadius(lowPresenceMode ? 0 : 4),
             Cursor = Cursors.Hand,
+            Focusable = true,
             ToolTip = string.IsNullOrWhiteSpace(item.Path) ? item.DisplayName : item.Path,
             ContextMenu = CreateItemContextMenu(item)
         };
@@ -370,12 +384,14 @@ public sealed class BoxSurface : Canvas
         row.MouseLeave += (_, _) => row.Background = lowPresenceMode ? Brushes.Transparent : BrushFrom(box.Style.BackgroundColor, Brushes.WhiteSmoke, Math.Clamp(box.Style.Opacity + 0.16, 0.38, 0.74));
         row.AddHandler(MouseLeftButtonDownEvent, new MouseButtonEventHandler((_, args) =>
         {
+            row.Focus();
             if (args.ChangedButton == MouseButton.Left && args.ClickCount >= 2)
             {
                 ItemActivated?.Invoke(this, new BoxItemActivatedEventArgs(item));
                 args.Handled = true;
             }
         }), handledEventsToo: true);
+        AttachCopyPathShortcut(row, item);
 
         var grid = new Grid();
         grid.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
@@ -457,6 +473,7 @@ public sealed class BoxSurface : Canvas
             BorderThickness = visual.IsBorderless ? new Thickness(0) : new Thickness(1),
             CornerRadius = new CornerRadius(lowPresenceMode ? 0 : 5),
             Cursor = Cursors.Hand,
+            Focusable = true,
             ToolTip = string.IsNullOrWhiteSpace(item.Path) ? item.DisplayName : item.Path,
             ContextMenu = CreateItemContextMenu(item)
         };
@@ -473,12 +490,14 @@ public sealed class BoxSurface : Canvas
         };
         tile.AddHandler(MouseLeftButtonDownEvent, new MouseButtonEventHandler((_, args) =>
         {
+            tile.Focus();
             if (args.ChangedButton == MouseButton.Left && args.ClickCount >= 2)
             {
                 ItemActivated?.Invoke(this, new BoxItemActivatedEventArgs(item));
                 args.Handled = true;
             }
         }), handledEventsToo: true);
+        AttachCopyPathShortcut(tile, item);
 
         var stack = new StackPanel
         {
@@ -607,8 +626,32 @@ public sealed class BoxSurface : Canvas
 
         menu.Items.Add(CreateItemMenuItem("Open", item, BoxItemCommandKind.Open));
         menu.Items.Add(CreateItemMenuItem("Open location", item, BoxItemCommandKind.RevealInExplorer));
-        menu.Items.Add(CreateItemMenuItem("Rename", item, BoxItemCommandKind.Rename));
+        menu.Items.Add(CreateItemMenuItem("Copy path", item, BoxItemCommandKind.CopyPath));
+        if (item.CanRename)
+        {
+            menu.Items.Add(CreateItemMenuItem("Rename", item, BoxItemCommandKind.Rename));
+        }
+
         return menu;
+    }
+
+    private void AttachCopyPathShortcut(FrameworkElement element, BoxItemView item)
+    {
+        if (item.Kind == ItemKind.Note)
+        {
+            return;
+        }
+
+        element.PreviewKeyDown += (_, args) =>
+        {
+            if (args.Key == Key.C &&
+                Keyboard.Modifiers.HasFlag(ModifierKeys.Control) &&
+                Keyboard.Modifiers.HasFlag(ModifierKeys.Shift))
+            {
+                ItemCommandRequested?.Invoke(this, new BoxItemCommandEventArgs(item, BoxItemCommandKind.CopyPath));
+                args.Handled = true;
+            }
+        };
     }
 
     private MenuItem CreateItemMenuItem(string text, BoxItemView item, BoxItemCommandKind command)
@@ -632,7 +675,7 @@ public sealed class BoxSurface : Canvas
         var header = new Border
         {
             Height = lowPresenceMode ? 30 : 34,
-            Cursor = Cursors.SizeAll,
+            Cursor = sourceBox.IsLocked ? Cursors.Arrow : Cursors.SizeAll,
             Background = lowPresenceMode ? Brushes.Transparent : BrushFrom(sourceBox.Style.HeaderColor, Brushes.DarkSlateGray, Math.Clamp(sourceBox.Style.Opacity + 0.18, 0.46, 0.9)),
             CornerRadius = new CornerRadius(lowPresenceMode ? 0 : 6, lowPresenceMode ? 0 : 6, 0, 0)
         };
@@ -668,6 +711,13 @@ public sealed class BoxSurface : Canvas
         actions.Children.Add(CreateHeaderButton(sourceBox, ViewModeButtonText(sourceBox.ViewMode), BoxCommandKind.CycleViewMode, lowPresenceMode));
         actions.Children.Add(CreateHeaderButton(sourceBox, "%", BoxCommandKind.CycleOpacity, lowPresenceMode));
         actions.Children.Add(CreateHeaderButton(sourceBox, "T", BoxCommandKind.CycleTheme, lowPresenceMode));
+        actions.Children.Add(CreateHeaderButton(sourceBox, "B", BoxCommandKind.ChangeBackgroundImage, lowPresenceMode));
+        if (sourceBox.Kind is BoxKind.Standard or BoxKind.Portal)
+        {
+            actions.Children.Add(CreateHeaderButton(sourceBox, "F", BoxCommandKind.OpenBackingFolder, lowPresenceMode));
+        }
+
+        actions.Children.Add(CreateHeaderButton(sourceBox, sourceBox.IsLocked ? "U" : "L", BoxCommandKind.ToggleLock, lowPresenceMode));
         if (sourceBox.Kind == BoxKind.Text)
         {
             actions.Children.Add(CreateHeaderButton(sourceBox, "N", BoxCommandKind.AddNote, lowPresenceMode));
@@ -676,6 +726,7 @@ public sealed class BoxSurface : Canvas
         if (sourceBox.Kind == BoxKind.Portal)
         {
             actions.Children.Add(CreateHeaderButton(sourceBox, "Up", BoxCommandKind.NavigatePortalUp, lowPresenceMode));
+            actions.Children.Add(CreateHeaderButton(sourceBox, "Rt", BoxCommandKind.NavigatePortalRoot, lowPresenceMode));
         }
 
         actions.Children.Add(CreateHeaderButton(sourceBox, sourceBox.Kind == BoxKind.Portal ? "..." : "Aa", sourceBox.Kind == BoxKind.Portal ? BoxCommandKind.RefreshPortal : BoxCommandKind.Rename, lowPresenceMode));
@@ -701,7 +752,7 @@ public sealed class BoxSurface : Canvas
 
         header.MouseLeftButtonDown += (_, args) =>
         {
-            if (args.OriginalSource is ButtonBase)
+            if (args.OriginalSource is ButtonBase || getCurrent().IsLocked)
             {
                 return;
             }
@@ -903,11 +954,15 @@ public sealed class BoxSurface : Canvas
             BoxCommandKind.ToggleCollapse => "Collapse / expand",
             BoxCommandKind.RefreshPortal => "Refresh portal",
             BoxCommandKind.NavigatePortalUp => "Portal parent folder",
+            BoxCommandKind.NavigatePortalRoot => "Portal root folder",
             BoxCommandKind.AddNote => "Add note",
             BoxCommandKind.CycleOpacity => "Transparency",
             BoxCommandKind.CycleTheme => "Theme",
+            BoxCommandKind.ChangeBackgroundImage => "Background image",
             BoxCommandKind.CycleSortMode => "Sort",
             BoxCommandKind.CycleViewMode => "View mode",
+            BoxCommandKind.ToggleLock => "Lock / unlock layout",
+            BoxCommandKind.OpenBackingFolder => "Open backing folder",
             BoxCommandKind.LoadMoreItems => "Load more items",
             _ => command.ToString()
         };
@@ -954,6 +1009,54 @@ public sealed class BoxSurface : Canvas
     private Point ToWorkspacePoint(Point point)
     {
         return new Point(point.X + CoordinateOffsetX, point.Y + CoordinateOffsetY);
+    }
+
+    private static Brush CreateBoxBackground(BoxDefinition box, BoxVisualProfile visual)
+    {
+        if (!string.IsNullOrWhiteSpace(box.Style.BackgroundImagePath) &&
+            TryCreateBackgroundImageBrush(box.Style.BackgroundImagePath, visual, box.Style.Opacity, out var imageBrush))
+        {
+            return imageBrush;
+        }
+
+        return visual.IsLowPresence
+            ? Brushes.Transparent
+            : BrushFrom(box.Style.BackgroundColor, Brushes.WhiteSmoke, visual.BodyOpacity);
+    }
+
+    private static bool TryCreateBackgroundImageBrush(string imagePath, BoxVisualProfile visual, double styleOpacity, out Brush brush)
+    {
+        brush = Brushes.Transparent;
+        try
+        {
+            var fullPath = System.IO.Path.GetFullPath(imagePath);
+            if (!System.IO.File.Exists(fullPath))
+            {
+                return false;
+            }
+
+            var image = new BitmapImage();
+            image.BeginInit();
+            image.CacheOption = BitmapCacheOption.OnLoad;
+            image.UriSource = new Uri(fullPath, UriKind.Absolute);
+            image.EndInit();
+            image.Freeze();
+
+            var imageBrush = new ImageBrush(image)
+            {
+                AlignmentX = AlignmentX.Center,
+                AlignmentY = AlignmentY.Center,
+                Opacity = visual.IsLowPresence ? 0.16 : Math.Clamp(styleOpacity + 0.08, 0.26, 0.72),
+                Stretch = Stretch.UniformToFill
+            };
+            imageBrush.Freeze();
+            brush = imageBrush;
+            return true;
+        }
+        catch (Exception ex) when (ex is ArgumentException or IOException or NotSupportedException or UnauthorizedAccessException or InvalidOperationException or UriFormatException)
+        {
+            return false;
+        }
     }
 
     private static Brush BrushFrom(string color, Brush fallback, double opacity)

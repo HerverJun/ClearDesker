@@ -103,4 +103,43 @@ public sealed class QuickAccessIndexTests
 
         Assert.Equal("pending", entry.Detail);
     }
+
+    [Fact]
+    public void Factory_BuildsSearchableStandardBoxFolderEntry()
+    {
+        var entry = QuickAccessEntryFactory.FromStandardBoxFolder(
+            "box-projects",
+            "Projects",
+            @"C:\Users\A\Desktop\Projects",
+            DateTimeOffset.UtcNow);
+
+        Assert.Equal("Projects folder", entry.DisplayName);
+        Assert.Equal("box folder", entry.Detail);
+        Assert.Equal(ItemKind.Directory, entry.Kind);
+        Assert.Equal(QuickAccessTargetKind.StandardBoxFolder, entry.TargetKind);
+        Assert.Equal("box-projects", entry.SourceBoxId);
+
+        var result = Assert.Single(QuickAccessIndex.Search([entry], "backing"));
+        Assert.Equal(entry, result);
+    }
+
+    [Fact]
+    public void Factory_BuildsSearchablePortalCurrentFolderEntry()
+    {
+        var entry = QuickAccessEntryFactory.FromPortalCurrentFolder(
+            "box-assets",
+            "Assets",
+            @"D:\Assets\Icons",
+            @"Assets\Icons",
+            DateTimeOffset.UtcNow);
+
+        Assert.Equal("Assets current folder", entry.DisplayName);
+        Assert.Equal("portal folder", entry.Detail);
+        Assert.Equal(ItemKind.Directory, entry.Kind);
+        Assert.Equal(QuickAccessTargetKind.PortalCurrentFolder, entry.TargetKind);
+        Assert.Equal("box-assets", entry.SourceBoxId);
+
+        var result = Assert.Single(QuickAccessIndex.Search([entry], "icons"));
+        Assert.Equal(entry, result);
+    }
 }

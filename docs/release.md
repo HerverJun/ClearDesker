@@ -8,13 +8,15 @@ pwsh tools/release.ps1
 
 The script restores, builds, tests, publishes a self-contained `win-x64` build to `artifacts/publish/win-x64`, optionally signs published executables, invokes Inno Setup, optionally signs the installer, and writes a SHA256 release manifest. It locates `ISCC.exe` through `PATH`, `%LOCALAPPDATA%\Programs\Inno Setup 6`, or standard Program Files locations.
 
-Before publishing, the script removes the previous runtime-specific publish directory after confirming it is under `artifacts/publish`, so stale files, removed satellite resources, and old symbols do not remain in release output.
+Before publishing, the script removes the previous runtime-specific publish directory after confirming it is under `artifacts/publish`, so stale files, removed satellite resources, and old symbols do not remain in release output. It also removes the current-version installer before invoking Inno Setup, after confirming the path is under `artifacts/installer`, so a missing installer compiler cannot accidentally leave a stale setup executable in the new manifest.
 
 Release manifest:
 
 ```powershell
 artifacts/HerverDesk-0.1.0-beta-win-x64-manifest.json
 ```
+
+The manifest `signed` field is derived from the installer file's actual Authenticode status, not from signing environment variables. The `signing` object records whether signing was requested plus Authenticode summaries for `DesktopShell.App.exe` and the installer, including status, status message, validity, and signer certificate metadata when present. Unsigned local builds therefore publish `signed: false` even when signing hooks are available but no valid signature exists.
 
 Signing is skipped by default. To enable Authenticode signing, install Windows SDK `signtool.exe` and provide either:
 
@@ -27,6 +29,8 @@ Optional variables:
 - `HERVERDESK_TIMESTAMP_URL` overrides the default timestamp URL.
 - `HERVERDESK_UPDATE_INSTALLER_URL` writes an update-check download URL into the release manifest.
 - `HERVERDESK_RELEASE_NOTES_URL` writes release notes URL metadata into the release manifest.
+
+If `signtool.exe` or `ISCC.exe` returns a non-zero exit code, the release script fails instead of continuing with a misleading manifest.
 
 Manual update policy:
 
@@ -57,7 +61,7 @@ Installer policy:
 - Startup is off by default.
 - User data lives under `%LOCALAPPDATA%\HerverDesk`, separate from install files.
 - Uninstall removes program files and leaves user data unless the user deletes it manually.
-- Code signing is reserved for `signtool` or CI artifact signing; unsigned local builds may still trigger SmartScreen.
+- Code signing is reserved for `signtool` or CI artifact signing; unsigned local builds publish `signed: false` and may still trigger SmartScreen.
 - Automatic silent update is not implemented.
 
 Validated locally:
@@ -66,8 +70,9 @@ Validated locally:
 - `pwsh tools/release.ps1` built `artifacts/installer/HerverDesk-Setup-0.1.0-beta.exe` and `artifacts/HerverDesk-0.1.0-beta-win-x64-manifest.json`.
 - `pwsh tools/verify-installer.ps1` validates silent install, installed-app smoke start, silent uninstall, install directory cleanup, and startup residual check.
 - `pwsh tools/soak.ps1` validates published EXE startup, crash-log stability, and idle resource use.
-- Current release verification on this machine: Release build 0 warnings/0 errors, 80/80 tests passed, installer verification passed.
-- Current publish footprint on this machine: 253 files, 134.10 MB, no PDB files, no satellite resource directories; installer size is 44.25 MB.
+- Current release verification on this machine: Release build 0 warnings/0 errors, 120/120 tests passed, installer verification passed.
+- Current publish footprint on this machine: 253 files, 134.15 MB, no PDB files, no satellite resource directories; installer size is 44.26 MB.
+- Current local manifest signing state: `signed: false`, signing not requested, app executable `NotSigned`, installer `NotSigned`.
 - Current default short soak result on this machine: process alive for 30 seconds, no crash-log growth, 0.133% average CPU, 194.879 MB peak working set, 200.840 MB peak private memory.
 - Current hidden low-presence short soak result on this machine: process alive for 30 seconds, no crash-log growth, 0% average CPU, 185.387 MB peak working set, 179.086 MB peak private memory.
 - Silent install to `artifacts\install-test\HerverDesk Beta`.

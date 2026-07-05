@@ -50,6 +50,9 @@ function Invoke-OptionalSign {
   $timestampUrl = if ($env:HERVERDESK_TIMESTAMP_URL) { $env:HERVERDESK_TIMESTAMP_URL } else { "http://timestamp.digicert.com" }
   if ($env:HERVERDESK_SIGN_CERT_SHA1) {
     & $signtool.FullName sign /fd SHA256 /td SHA256 /tr $timestampUrl /sha1 $env:HERVERDESK_SIGN_CERT_SHA1 $Path
+    if ($LASTEXITCODE -ne 0) {
+      throw "signtool.exe failed with exit code $LASTEXITCODE for $Path"
+    }
     return
   }
 
@@ -59,10 +62,47 @@ function Invoke-OptionalSign {
     }
 
     & $signtool.FullName sign /fd SHA256 /td SHA256 /tr $timestampUrl /f $env:HERVERDESK_SIGN_PFX /p $env:HERVERDESK_SIGN_PFX_PASSWORD $Path
+    if ($LASTEXITCODE -ne 0) {
+      throw "signtool.exe failed with exit code $LASTEXITCODE for $Path"
+    }
     return
   }
 
   Write-Host "Signing certificate not configured; skipping signing for $Path"
+}
+
+function Get-AuthenticodeSummary {
+  param([string]$Path)
+
+  if (-not (Test-Path $Path)) {
+    return [pscustomobject]@{
+      path = $Path
+      exists = $false
+      status = "Missing"
+      statusMessage = "File does not exist."
+      isValid = $false
+      signerSubject = $null
+      signerIssuer = $null
+      signerThumbprint = $null
+      signerNotBeforeUtc = $null
+      signerNotAfterUtc = $null
+    }
+  }
+
+  $signature = Get-AuthenticodeSignature -FilePath $Path
+  $certificate = $signature.SignerCertificate
+  [pscustomobject]@{
+    path = (Resolve-Path -Path $Path -Relative).Replace('\', '/')
+    exists = $true
+    status = $signature.Status.ToString()
+    statusMessage = $signature.StatusMessage
+    isValid = $signature.Status.ToString() -eq "Valid"
+    signerSubject = if ($certificate) { $certificate.Subject } else { $null }
+    signerIssuer = if ($certificate) { $certificate.Issuer } else { $null }
+    signerThumbprint = if ($certificate) { $certificate.Thumbprint } else { $null }
+    signerNotBeforeUtc = if ($certificate) { $certificate.NotBefore.ToUniversalTime().ToString("o") } else { $null }
+    signerNotAfterUtc = if ($certificate) { $certificate.NotAfter.ToUniversalTime().ToString("o") } else { $null }
+  }
 }
 
 function New-ReleaseManifest {
@@ -95,15 +135,26 @@ function New-ReleaseManifest {
     $installerSha256 = (Get-FileHash -Path $InstallerPath -Algorithm SHA256).Hash.ToLowerInvariant()
   }
 
+  $appExecutablePath = Join-Path $PublishDir "DesktopShell.App.exe"
+  $appSignature = Get-AuthenticodeSummary $appExecutablePath
+  $installerSignature = Get-AuthenticodeSummary $InstallerPath
+  $installerSigned = [bool]($installerSignature.exists -and $installerSignature.isValid)
+  $signingRequested = [bool]($env:HERVERDESK_SIGN_CERT_SHA1 -or $env:HERVERDESK_SIGN_PFX)
+
   $manifest = [pscustomobject]@{
     product = "HerverDesk"
     version = $version
     runtime = $Runtime
     generatedUtc = (Get-Date).ToUniversalTime().ToString("o")
-    signed = [bool]($env:HERVERDESK_SIGN_CERT_SHA1 -or $env:HERVERDESK_SIGN_PFX)
+    signed = $installerSigned
     installerUrl = if ($env:HERVERDESK_UPDATE_INSTALLER_URL) { $env:HERVERDESK_UPDATE_INSTALLER_URL } else { $null }
     installerSha256 = $installerSha256
     releaseNotesUrl = if ($env:HERVERDESK_RELEASE_NOTES_URL) { $env:HERVERDESK_RELEASE_NOTES_URL } else { $null }
+    signing = [pscustomobject]@{
+      requested = $signingRequested
+      appExecutable = $appSignature
+      installer = $installerSignature
+    }
     files = $entries
   }
 
@@ -130,6 +181,16 @@ if (Test-Path $publishDir) {
 dotnet publish src\DesktopShell.App\DesktopShell.App.csproj -c $Configuration -r $Runtime --self-contained true -o $publishDir
 Invoke-OptionalSign (Join-Path $publishDir "DesktopShell.App.exe")
 
+if (Test-Path $installerPath) {
+  $resolvedInstallerRoot = [System.IO.Path]::GetFullPath((Join-Path $root "artifacts\installer"))
+  $resolvedInstallerPath = [System.IO.Path]::GetFullPath($installerPath)
+  if (-not $resolvedInstallerPath.StartsWith($resolvedInstallerRoot, [System.StringComparison]::OrdinalIgnoreCase)) {
+    throw "Refusing to remove installer outside '$resolvedInstallerRoot': '$resolvedInstallerPath'"
+  }
+
+  Remove-Item -LiteralPath $installerPath -Force
+}
+
 $iscc = Get-Command ISCC.exe -ErrorAction SilentlyContinue
 if (-not $iscc) {
   $candidatePaths = @(
@@ -147,6 +208,9 @@ if (-not $iscc) {
 
 if ($iscc) {
   & $iscc.FullName (Join-Path $root "installer\HerverDesk.iss")
+  if ($LASTEXITCODE -ne 0) {
+    throw "ISCC.exe failed with exit code $LASTEXITCODE."
+  }
   Invoke-OptionalSign $installerPath
 }
 else {

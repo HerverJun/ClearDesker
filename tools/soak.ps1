@@ -2,14 +2,39 @@ param(
   [string]$Runtime = "win-x64",
   [int]$DurationSeconds = 60,
   [int]$SampleIntervalSeconds = 2,
-  [double]$MaxAverageCpuPercent = 15,
-  [double]$MaxPeakWorkingSetMb = 2048,
-  [double]$MaxPeakPrivateMemoryMb = 900,
+  [double]$MaxAverageCpuPercent = 2,
+  [double]$MaxPeakWorkingSetMb = 256,
+  [double]$MaxPeakPrivateMemoryMb = 256,
   [switch]$HiddenLowPresence,
   [switch]$NoFailOnResourceThreshold
 )
 
 $ErrorActionPreference = "Stop"
+if ($DurationSeconds -le 0) {
+  throw "DurationSeconds must be greater than 0."
+}
+
+if ($SampleIntervalSeconds -le 0) {
+  throw "SampleIntervalSeconds must be greater than 0."
+}
+
+function New-ResourceThreshold {
+  param(
+    [string]$Metric,
+    [double]$Actual,
+    [double]$Limit,
+    [string]$Unit
+  )
+
+  [pscustomobject]@{
+    metric = $Metric
+    actual = [Math]::Round($Actual, 3)
+    limit = $Limit
+    unit = $Unit
+    exceeded = $Actual -gt $Limit
+  }
+}
+
 $root = Split-Path -Parent $PSScriptRoot
 $publishDir = Join-Path $root "artifacts\publish\$Runtime"
 $exe = Join-Path $publishDir "DesktopShell.App.exe"
@@ -106,8 +131,16 @@ $avgWorkingSet = if ($samples.Count -eq 0) { 0 } else { ($samples | Measure-Obje
 $peakPrivateMemory = if ($samples.Count -eq 0) { 0 } else { ($samples | Measure-Object -Property privateMemoryMb -Maximum).Maximum }
 $avgPrivateMemory = if ($samples.Count -eq 0) { 0 } else { ($samples | Measure-Object -Property privateMemoryMb -Average).Average }
 $crashLogGrew = $afterCrashLength -gt $beforeCrashLength
-$resourceThresholdExceeded = ($avgCpu -gt $MaxAverageCpuPercent) -or ($peakWorkingSet -gt $MaxPeakWorkingSetMb) -or ($peakPrivateMemory -gt $MaxPeakPrivateMemoryMb)
-$passed = $aliveUntilEnd -and -not $crashLogGrew -and ($NoFailOnResourceThreshold -or -not $resourceThresholdExceeded)
+$hasResourceSamples = $samples.Count -gt 0
+$resourceThresholds = @(
+  New-ResourceThreshold -Metric "AverageCpu" -Actual $avgCpu -Limit $MaxAverageCpuPercent -Unit "%"
+  New-ResourceThreshold -Metric "PeakWorkingSet" -Actual $peakWorkingSet -Limit $MaxPeakWorkingSetMb -Unit "MB"
+  New-ResourceThreshold -Metric "PeakPrivateMemory" -Actual $peakPrivateMemory -Limit $MaxPeakPrivateMemoryMb -Unit "MB"
+)
+$resourceThresholdBreaches = @($resourceThresholds | Where-Object { $_.exceeded })
+$resourceThresholdExceeded = $resourceThresholdBreaches.Count -gt 0
+$resourceThresholdFailureIgnored = [bool]($NoFailOnResourceThreshold -and $resourceThresholdExceeded)
+$passed = $aliveUntilEnd -and $hasResourceSamples -and -not $crashLogGrew -and ($NoFailOnResourceThreshold -or -not $resourceThresholdExceeded)
 
 $report = [pscustomobject]@{
   startedUtc = $startedUtc.ToString("o")
@@ -120,6 +153,7 @@ $report = [pscustomobject]@{
   targetDurationSeconds = $DurationSeconds
   sampleIntervalSeconds = $SampleIntervalSeconds
   sampleCount = $samples.Count
+  hasResourceSamples = $hasResourceSamples
   aliveUntilEnd = $aliveUntilEnd
   exitCode = $exitCode
   crashLogPath = $crashLog
@@ -134,13 +168,24 @@ $report = [pscustomobject]@{
   averagePrivateMemoryMb = [Math]::Round($avgPrivateMemory, 3)
   peakPrivateMemoryMb = [Math]::Round($peakPrivateMemory, 3)
   maxPeakPrivateMemoryMb = $MaxPeakPrivateMemoryMb
+  resourceThresholds = $resourceThresholds
+  resourceThresholdBreaches = $resourceThresholdBreaches
   resourceThresholdExceeded = $resourceThresholdExceeded
+  resourceThresholdFailureIgnored = $resourceThresholdFailureIgnored
   passed = $passed
   samples = $samples
 }
 
 $report | ConvertTo-Json -Depth 5 | Out-File -FilePath $reportPath -Encoding utf8
-$report | Format-List startedUtc, endedUtc, scenario, targetDurationSeconds, sampleCount, aliveUntilEnd, crashLogGrew, averageCpuPercent, peakWorkingSetMb, peakPrivateMemoryMb, resourceThresholdExceeded, passed
+if (-not $hasResourceSamples) {
+  Write-Warning "No resource samples were collected."
+}
+
+foreach ($breach in $resourceThresholdBreaches) {
+  Write-Warning ("Resource threshold exceeded: {0} {1}{2} > {3}{2}" -f $breach.metric, $breach.actual, $breach.unit, $breach.limit)
+}
+
+$report | Format-List startedUtc, endedUtc, scenario, targetDurationSeconds, sampleCount, hasResourceSamples, aliveUntilEnd, crashLogGrew, averageCpuPercent, peakWorkingSetMb, peakPrivateMemoryMb, resourceThresholdExceeded, resourceThresholdFailureIgnored, passed
 Write-Host "Report: $reportPath"
 
 if (-not $passed) {

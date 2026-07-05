@@ -112,6 +112,7 @@ public sealed record BoxStyle
     public string AccentColor { get; init; } = "#2F6B5F";
     public string HeaderColor { get; init; } = "#1F2933";
     public string BackgroundColor { get; init; } = "#F7FAFC";
+    public string? BackgroundImagePath { get; init; }
     public double Opacity { get; init; } = 0.42;
 }
 
@@ -125,6 +126,7 @@ public sealed record BoxDefinition
     public BoxState State { get; init; } = BoxState.Expanded;
     public SortMode SortMode { get; init; } = SortMode.Manual;
     public BoxViewMode ViewMode { get; init; } = BoxViewMode.IconGrid;
+    public bool IsLocked { get; init; }
     public BoxStyle Style { get; init; } = new();
     public string? PortalPath { get; init; }
     public int ZIndex { get; init; }

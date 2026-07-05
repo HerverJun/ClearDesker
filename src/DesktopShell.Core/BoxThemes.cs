@@ -20,7 +20,11 @@ public static class BoxThemes
 
         var index = Array.FindIndex(Palette, preset => SameColors(preset, current));
         var next = Palette[(index + 1 + Palette.Length) % Palette.Length];
-        return next with { Opacity = current.Opacity };
+        return next with
+        {
+            BackgroundImagePath = current.BackgroundImagePath,
+            Opacity = current.Opacity
+        };
     }
 
     private static bool SameColors(BoxStyle left, BoxStyle right)

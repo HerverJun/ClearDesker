@@ -7,11 +7,16 @@ public sealed class BoxThemesTests
     [Fact]
     public void Next_PreservesOpacityAndAdvancesPalette()
     {
-        var current = BoxThemes.Presets[0] with { Opacity = 0.73 };
+        var current = BoxThemes.Presets[0] with
+        {
+            BackgroundImagePath = @"C:\Images\box.png",
+            Opacity = 0.73
+        };
 
         var next = BoxThemes.Next(current);
 
         Assert.Equal(0.73, next.Opacity);
+        Assert.Equal(@"C:\Images\box.png", next.BackgroundImagePath);
         Assert.Equal(BoxThemes.Presets[1].AccentColor, next.AccentColor);
     }
 

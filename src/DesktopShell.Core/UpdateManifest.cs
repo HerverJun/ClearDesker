@@ -66,7 +66,7 @@ public static class UpdateManifestEvaluator
             var downloadUrl = ResolveUrl(ReadString(root, "installerUrl") ?? ReadString(root, "downloadUrl"), manifestUri);
             var releaseNotesUrl = ResolveUrl(ReadString(root, "releaseNotesUrl"), manifestUri);
             var installerSha256 = ReadString(root, "installerSha256") ?? ReadInstallerHash(root);
-            var isSigned = ReadBool(root, "signed");
+            var isSigned = ReadBool(root, "signed") ?? ReadNestedBool(root, "signing", "installer", "isValid");
 
             if (CompareVersions(latestVersion, currentVersion) <= 0)
             {
@@ -126,6 +126,22 @@ public static class UpdateManifestEvaluator
     {
         return root.TryGetProperty(propertyName, out var value) && value.ValueKind is JsonValueKind.True or JsonValueKind.False
             ? value.GetBoolean()
+            : null;
+    }
+
+    private static bool? ReadNestedBool(JsonElement root, params string[] propertyPath)
+    {
+        var current = root;
+        foreach (var propertyName in propertyPath)
+        {
+            if (!current.TryGetProperty(propertyName, out current))
+            {
+                return null;
+            }
+        }
+
+        return current.ValueKind is JsonValueKind.True or JsonValueKind.False
+            ? current.GetBoolean()
             : null;
     }
 

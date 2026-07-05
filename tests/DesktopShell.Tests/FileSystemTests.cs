@@ -256,6 +256,15 @@ public sealed class FileSystemTests
     }
 
     [Fact]
+    public async Task PortalService_ReturnsUnavailableForMalformedPath()
+    {
+        var listing = await new PortalService().ListAsync("\0bad");
+
+        Assert.Equal(PortalStatus.Unavailable, listing.Status);
+        Assert.Contains("invalid", listing.ErrorMessage, StringComparison.OrdinalIgnoreCase);
+    }
+
+    [Fact]
     public async Task PortalService_DefaultPageSizeMatchesRenderBudget()
     {
         using var temp = new TempDirectory();
@@ -331,6 +340,56 @@ public sealed class FileSystemTests
     }
 
     [Fact]
+    public void PortalNavigation_GetRootPathCanonicalizesMappedRoot()
+    {
+        using var temp = new TempDirectory();
+        var noisyRoot = Path.Combine(temp.Path, ".");
+
+        var root = PortalNavigation.GetRootPath(noisyRoot);
+
+        Assert.Equal(PathNormalizer.Canonicalize(temp.Path), root);
+    }
+
+    [Fact]
+    public void PortalNavigation_InvalidRootDoesNotThrow()
+    {
+        var root = PortalNavigation.GetRootPath("\0bad");
+        var display = PortalNavigation.FormatDisplayPath("\0bad", "\0bad");
+        var entered = PortalNavigation.TryEnterDirectory("\0bad", "\0bad", out var nextPath);
+
+        Assert.Equal("", root);
+        Assert.Equal("Unavailable", display);
+        Assert.False(entered);
+        Assert.Equal("", nextPath);
+    }
+
+    [Fact]
+    public void PortalNavigation_InvalidCurrentPathFallsBackToRoot()
+    {
+        using var temp = new TempDirectory();
+
+        var current = PortalNavigation.ResolveCurrentPath(temp.Path, "\0bad");
+
+        Assert.Equal(PathNormalizer.Canonicalize(temp.Path), current);
+    }
+
+    [Fact]
+    public void PortalNavigation_FormatDisplayPathShowsRootAndRelativeChild()
+    {
+        using var temp = new TempDirectory();
+        var child = Path.Combine(temp.Path, "Projects");
+        var nested = Path.Combine(child, "Specs");
+        Directory.CreateDirectory(nested);
+        var rootName = Path.GetFileName(temp.Path.TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar));
+
+        var rootDisplay = PortalNavigation.FormatDisplayPath(temp.Path, temp.Path);
+        var childDisplay = PortalNavigation.FormatDisplayPath(temp.Path, nested);
+
+        Assert.Equal(rootName, rootDisplay);
+        Assert.Equal(Path.Combine(rootName, "Projects", "Specs"), childDisplay);
+    }
+
+    [Fact]
     public async Task FolderWatcher_EmitsDebouncedCreateEvent()
     {
         using var temp = new TempDirectory();
@@ -343,5 +402,72 @@ public sealed class FileSystemTests
         var result = await completion.Task.WaitAsync(TimeSpan.FromSeconds(5));
 
         Assert.Contains(result, change => change.Kind is FileChangeKind.Created or FileChangeKind.Changed);
+    }
+
+    [Fact]
+    public void FolderWatcher_IgnoresInvalidRoots()
+    {
+        using var watcher = new FolderWatcher(["\0bad"], TimeSpan.FromMilliseconds(100), TimeSpan.FromMinutes(10));
+
+        watcher.Start();
+    }
+
+    [Fact]
+    public async Task FolderWatcher_RequestsResyncForMissingRoots()
+    {
+        var missing = Path.Combine(Path.GetTempPath(), $"herverdesk-missing-{Guid.NewGuid():N}");
+        using var watcher = new FolderWatcher([missing], TimeSpan.FromMilliseconds(100), TimeSpan.FromMinutes(10));
+        var completion = new TaskCompletionSource<IReadOnlyList<FileChange>>(TaskCreationOptions.RunContinuationsAsynchronously);
+        watcher.ChangesReady += (_, changes) => completion.TrySetResult(changes);
+
+        watcher.Start();
+        var result = await completion.Task.WaitAsync(TimeSpan.FromSeconds(5));
+
+        Assert.Contains(result, change => change.Kind == FileChangeKind.ResyncRequested);
+    }
+
+    [Fact]
+    public void FolderWatcher_StartReturnsRootCoverageSummary()
+    {
+        using var temp = new TempDirectory();
+        var duplicate = Path.Combine(temp.Path, ".");
+        var missing = Path.Combine(temp.Path, "missing");
+        using var watcher = new FolderWatcher([temp.Path, duplicate, missing, "\0bad"], TimeSpan.FromMilliseconds(100), TimeSpan.FromMinutes(10));
+
+        var summary = watcher.Start();
+
+        Assert.Equal(4, summary.RequestedRootCount);
+        Assert.Equal(2, summary.CanonicalRootCount);
+        Assert.Equal(1, summary.ActiveRootCount);
+        Assert.Equal(2, summary.SkippedRootCount);
+    }
+
+    [Fact]
+    public void FolderWatcher_StartIsIdempotent()
+    {
+        using var temp = new TempDirectory();
+        using var watcher = new FolderWatcher([temp.Path], TimeSpan.FromMilliseconds(100), TimeSpan.FromMinutes(10));
+
+        var first = watcher.Start();
+        var second = watcher.Start();
+
+        Assert.Equal(first, second);
+        Assert.Equal(1, second.ActiveRootCount);
+    }
+
+    [Fact]
+    public void FolderWatcher_StartIsIdempotentDuringSkippedRootResync()
+    {
+        var missing = Path.Combine(Path.GetTempPath(), $"herverdesk-missing-{Guid.NewGuid():N}");
+        using var watcher = new FolderWatcher([missing], TimeSpan.FromMilliseconds(100), TimeSpan.FromMinutes(10));
+        FolderWatcherStartSummary? reentrantSummary = null;
+        watcher.ChangesReady += (_, _) => reentrantSummary = watcher.Start();
+
+        var summary = watcher.Start();
+
+        Assert.NotNull(reentrantSummary);
+        Assert.Equal(summary, reentrantSummary);
+        Assert.Equal(1, summary.SkippedRootCount);
+        Assert.Equal(0, summary.ActiveRootCount);
     }
 }

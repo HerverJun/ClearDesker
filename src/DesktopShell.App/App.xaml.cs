@@ -1,4 +1,5 @@
 using System.IO;
+using System.Diagnostics;
 using System.Windows;
 using DesktopShell.Core;
 using DesktopShell.FileSystem;
@@ -17,6 +18,7 @@ public partial class App : System.Windows.Application
     protected override async void OnStartup(StartupEventArgs e)
     {
         base.OnStartup(e);
+        var startupStartedTimestamp = Stopwatch.GetTimestamp();
 
         _singleInstance = new Mutex(initiallyOwned: true, "Global\\HerverDesk.DesktopShell.SingleInstance", out var isFirstInstance);
         _ownsSingleInstance = isFirstInstance;
@@ -31,7 +33,7 @@ public partial class App : System.Windows.Application
         paths.EnsureCreated();
         RegisterCrashHandlers(paths);
 
-        _composition = new AppComposition(paths);
+        _composition = new AppComposition(paths, startupStartedTimestamp);
         await _composition.StateStore.InitializeAsync().ConfigureAwait(true);
 
         var window = _composition.MainWindow;
@@ -80,7 +82,7 @@ public partial class App : System.Windows.Application
         paths.EnsureCreated();
         var logPath = Path.Combine(paths.LogDirectory, "crash.log");
         var line = $"{DateTimeOffset.UtcNow:O} {exception}{Environment.NewLine}";
-        File.AppendAllText(logPath, line);
+        BoundedTextLog.AppendLine(logPath, line);
     }
 
     private sealed class AppComposition : IDisposable
@@ -91,7 +93,7 @@ public partial class App : System.Windows.Application
         private readonly DesktopLifecycleService _desktopLifecycle;
         private bool _disposed;
 
-        public AppComposition(AppDataPaths paths)
+        public AppComposition(AppDataPaths paths, long startupStartedTimestamp)
         {
             var logger = new AppLogger();
             var settingsStore = new JsonSettingsStore(paths);
@@ -131,6 +133,7 @@ public partial class App : System.Windows.Application
                 _desktopLifecycle,
                 startupTask,
                 performanceSampler,
+                startupStartedTimestamp,
                 logger);
         }
 

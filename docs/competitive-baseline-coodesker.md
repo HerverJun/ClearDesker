@@ -21,19 +21,20 @@ Observed baseline capabilities:
 | Desktop boxes | Resizable shaded desktop boxes for icons and files | Improved: resizable boxes plus Windows Shell file/app icons instead of text-only type badges |
 | Automatic classification | Rules place shortcuts, directories, images, documents, and other files into chosen boxes | Improved: configurable rules plus preview/apply organize; managed box folders now render as real box contents |
 | Rule customization | User can define classification rules by name/type | Improved: rule manager supports extensions, name patterns, shortcuts, folders, priorities, target boxes |
-| Folder portals | Any folder can appear as a live desktop view with in-box folder navigation | Improved: Portal boxes render mapped folders, drill into subfolders in place, return toward root, and refresh watched current folders |
+| Folder portals | Any folder can appear as a live desktop view with in-box folder navigation | Improved: Portal boxes render mapped folders, show current rooted paths, drill into subfolders in place, jump to parent/root in-box, and refresh watched current folders |
 | Text/todo boxes | Desktop text boxes can hold note-like or todo content | Improved: `Text` boxes persist local note items, support add/edit/delete/check, and are searchable through Quick Access |
-| Direct manipulation | Drag files into boxes, keep familiar file/app icons, and use file context actions | Improved: Explorer file drops move into standard boxes; box items preserve Windows Shell icons for apps, shortcuts, folders, and documents where available; context menu supports open, open location, rename |
+| Direct manipulation | Drag files into boxes, keep familiar file/app icons, and use file context actions | Improved: Explorer file drops move into standard boxes; standard boxes keep unique backing-folder names, can open their real backing folder from the header, and preserve Windows Shell icons for apps, shortcuts, folders, and documents where available; standard items support rename; Folder Portals stay read-only in-box with open, open location, copy path, folder navigation, and current-folder opening; focused file items support `Ctrl+Shift+C` path copy |
 | Reversibility | Users can undo a box structure without losing access to files | Improved: deleting a standard box with managed items can restore those items back to the desktop through audited safe moves |
 | Fast/lightweight | Low CPU/memory, stable long-running behavior | Improved: compact overlay bounds, release soak script, bounded Shell icon cache, 220-item render budgets, per-box `More` expansion, on-demand lightweight Quick Access indexing, hidden-state visual-tree shedding, isolated hidden-low-presence soak coverage, and smaller clean publish output; latest default 30s published soak passed at 0.133% CPU and 194.879 MB peak working set, hidden-low-presence soak passed at 0% CPU and 185.387 MB peak working set; still needs long-run physical telemetry and further memory reduction toward the public 100 MB-class expectation |
 | Peek/top desktop | Fast temporary desktop access for files/folders/apps | Improved: `Ctrl+Alt+Space` / tray / toolbar Peek shows boxes topmost, then returns to prior visibility |
-| Visual customization | Box color, transparency, low-visibility desktop integration | Improved: per-box and global transparency/theme cycling plus default low-presence mode with transparent, borderless, shadowless boxes; header controls, resize grip, titles, labels, and secondary details fade down at idle and reveal on hover |
+| Visual customization | Box color, transparency, background imagery, low-visibility desktop integration | Improved: per-box and global transparency/theme cycling, optional per-box background images, plus default low-presence mode with transparent, borderless, shadowless boxes; header controls, resize grip, titles, labels, and secondary details fade down at idle and reveal on hover |
 | Multi-column/list view | Optional dense/small-icon, list, and time-oriented modes for scannability | Improved: per-box icon grid / small-icon grid / compact list toggle; modified-time compact lists group items by recency |
-| Smart box/quick navigation | Shortcut-driven quick access box | Improved: toolbar/tray/`Ctrl+Alt+F` Quick Access search across standard boxes, Folder Portals, text boxes, and not-yet-rendered overflow files through an on-demand lightweight scan |
+| Smart box/quick navigation | Shortcut-driven quick access box | Improved: toolbar/tray/`Ctrl+Alt+F` Quick Access search across standard boxes, managed box folders, Folder Portal current folders, text boxes, and not-yet-rendered overflow files through an on-demand lightweight scan |
 | Settings | User-adjustable startup, behavior, hotkeys, backup cadence | Improved: real settings dialog with persisted startup/tray, watcher, hotkey, and snapshot controls |
 | Layout backup | Global layout backup and restore, preferably automatic | Improved: manual/automatic snapshots, retention pruning, and portable JSON import/export including text box notes |
-| Resilience | Handles hibernation, resolution changes, and layout disorder | Improved: listens for display changes, power resume, session unlock/reconnect, and Explorer restart; recovers overlay, layout visibility, watchers, and contents; still needs physical validation |
-| Distribution | Polished install/update/signing path | Improved: installer, SHA256 release manifest, optional Authenticode signing hook, silent install/uninstall verifier, and manual manifest-based update check; real certificate signing and automatic updater still missing |
+| Layout locking | Users can protect arranged boxes from accidental movement or resizing | Improved: per-box layout lock is persisted in SQLite and portable layout backups; locked boxes keep item access but disable header drag and resize handles |
+| Resilience | Handles hibernation, resolution changes, and layout disorder | Improved: listens for display changes, power resume, session unlock/reconnect, and Explorer restart; recovers overlay, layout visibility, watchers, and contents; watcher startup skips bad roots, reports coverage counts, and requests resync instead of failing the whole watcher set; still needs physical validation |
+| Distribution | Polished install/update/signing path | Improved: installer, SHA256 release manifest, optional Authenticode signing hook, actual Authenticode status in release manifests, silent install/uninstall verifier, and manual manifest-based update check; real certificate signing and automatic updater still missing |
 
 ## Current Priority Order
 
@@ -255,8 +256,8 @@ Observed baseline capabilities:
 - The app publish is limited to `en-US` satellite resources, removing the unused culture resource directories from the self-contained package.
 - `tools/release.ps1` now cleans the previous runtime publish directory after validating it is under `artifacts/publish`, preventing stale symbols and removed satellite resources from remaining in release artifacts.
 - Current publish output is 253 files / 134.10 MB, down from the previous 415 files / 142.60 MB observation; PDB count is 0 and no culture resource directories remain.
-- Current installer is 44.25 MB; manifest remains unsigned because no Authenticode certificate is configured.
-- Debug tests pass at 80/80, Release verification passes at 80/80, installer verification passes, dependency vulnerability scan reports no known vulnerable packages, and published output still has no `Microsoft.Extensions*`, `System.Windows.Forms*`, or `WindowsFormsIntegration*` files.
+- Current installer is 44.26 MB; manifest remains unsigned because no Authenticode certificate is configured, and the manifest now records app/installer `NotSigned` status explicitly.
+- Debug tests pass at 120/120, Release verification passes at 120/120, installer verification passes, dependency vulnerability scan reports no known vulnerable packages, and published output still has no `Microsoft.Extensions*`, `System.Windows.Forms*`, or `WindowsFormsIntegration*` files.
 
 ## 2026-07-05 Low Dependency Runtime Pass
 
@@ -286,3 +287,157 @@ Observed baseline capabilities:
 - In low-presence mode, original Shell icons remain fully visible while box titles, file names, and details fade down at idle and return on hover.
 - Text/todo note items keep a higher idle text opacity so note boxes remain usable.
 - Debug and Release verification both pass at 66/66 tests; installer verification passed; dependency vulnerability scan reports no known vulnerable packages; latest 30-second published soak passed with no crash-log growth, 0.067% average CPU, 193.227 MB peak working set, and 186.754 MB peak private memory.
+
+## 2026-07-05 Box Layout Lock Pass
+
+- Added a per-box layout lock that can be toggled from the box header.
+- Locked boxes keep normal file, Portal, text, sort, theme, collapse, and search behavior, but disable accidental header dragging and resize-grip changes.
+- SQLite schema version 4 persists `is_locked`; v3 databases migrate existing boxes as unlocked.
+- Portable layout export/import and layout snapshots carry the lock state with each box.
+- Debug and Release verification both pass at 85/85 tests.
+
+## 2026-07-05 Copy Path Pass
+
+- Added `Copy path` to box item context menus for files, folders, shortcuts, and Portal entries.
+- Focused non-note box items now support `Ctrl+Shift+C` to copy the current filesystem path.
+- Quick Access search results include a `Copy Path` action and the same `Ctrl+Shift+C` shortcut.
+- Clipboard copy success/failure is recorded in the audit log without moving or modifying files.
+- Debug and Release verification both pass at 85/85 tests.
+
+## 2026-07-05 Box Background Image Pass
+
+- Added a per-box background image control from the box header.
+- Background image paths are stored in `BoxStyle`, preserved across theme changes, persisted in SQLite, and round-tripped through portable layout backups.
+- Background images are loaded without keeping the source file locked; missing or invalid images fall back to the existing color background.
+- Low-presence mode renders custom backgrounds faintly so the desktop remains quiet.
+- Debug and Release verification both pass at 86/86 tests.
+
+## 2026-07-05 Portal Path Awareness Pass
+
+- Folder Portal boxes now show the current rooted path in the in-box status area.
+- Portal overflow keeps the `More` action while preserving the current-path hint above the item-count message.
+- Portal warning/error status remains visually distinct from normal path hints.
+- Path display logic lives in `PortalNavigation` and is covered by deterministic root/child display tests.
+- Debug and Release solution builds pass with 0 warnings / 0 errors; tests pass at 87/87.
+
+## 2026-07-05 Backing Folder Access Pass
+
+- Added an `F` header action for standard boxes and Folder Portal boxes.
+- Standard boxes open their managed desktop folder, creating the folder first when the box is still empty and no managed directory exists yet.
+- Folder Portal boxes open the current in-box Portal directory, so users can jump from a nested Portal view to the same folder in Explorer without leaving the mapped root.
+- Success, creation, unavailable-folder, and launch failures are recorded in the audit log without moving or deleting files.
+- Debug and Release solution builds pass with 0 warnings / 0 errors; tests pass at 87/87.
+
+## 2026-07-05 Quick Access Folder Roots Pass
+
+- Quick Access now indexes standard box managed folders as first-class directory entries, not only the files inside them.
+- Folder Portal boxes add their current in-box folder to Quick Access when the current path exists, so nested Portal locations can be opened, located, or copied from search.
+- Directory entries keep a target kind and source box id, allowing open actions to reuse the existing audited backing-folder path while ordinary files keep their previous behavior.
+- Core tests cover searchable standard-box and Portal-current-folder entries.
+- Debug and Release solution builds pass with 0 warnings / 0 errors; tests pass at 89/89.
+
+## 2026-07-05 Portal Root Navigation Pass
+
+- Folder Portal headers now include `Rt` beside `Up` for jumping directly back to the mapped Portal root.
+- Root navigation resets the Portal visible-item budget, refreshes contents, rebuilds watchers, and records a `NavigateRoot` audit event.
+- Portal root normalization is exposed through `PortalNavigation.GetRootPath` and covered by a deterministic canonicalization test.
+- Debug and Release solution builds pass with 0 warnings / 0 errors; tests pass at 90/90.
+
+## 2026-07-05 Standard Box Directory Collision Pass
+
+- New standard boxes and renamed standard boxes now pick a unique title based on their backing-folder-safe directory name.
+- Existing layouts loaded at startup, restored snapshots, and imported layout backups also normalize standard box titles so old data cannot keep sharing one managed desktop folder.
+- Directory-name collisions caused by case or invalid filename character replacement, such as `A:B` versus `A_B`, are avoided before any managed-folder rename is attempted.
+- Portal and text box titles remain independent because they do not own managed desktop folders.
+- Core tests cover duplicate standard titles, safe-directory collisions, self-renames, non-standard title reuse, list normalization, and imported backup normalization.
+- Debug and Release solution builds pass with 0 warnings / 0 errors; tests pass at 96/96.
+
+## 2026-07-05 Watcher Bad-Root Resilience Pass
+
+- `FolderWatcher` now safely ignores invalid root strings during construction.
+- Watcher startup skips roots that disappeared or cannot create a `FileSystemWatcher`, while keeping the remaining roots active.
+- Skipped roots emit a `ResyncRequested` change so the app can fall back to a full state refresh rather than silently trusting stale watcher coverage.
+- Tests cover invalid roots and missing-root resync behavior.
+- Debug and Release solution builds pass with 0 warnings / 0 errors; tests pass at 98/98.
+
+## 2026-07-05 Portal Bad-Path Resilience Pass
+
+- `PathNormalizer` now exposes a non-throwing canonicalization path for defensive filesystem entry points.
+- `PortalService` returns an `Unavailable` listing for malformed Portal paths instead of throwing during canonicalization.
+- `PortalNavigation` treats malformed Portal roots or current paths as unavailable/root fallback states, so imported or stale Portal metadata cannot crash the desktop layer.
+- Tests cover malformed Portal listing, invalid-root navigation, and invalid-current-path fallback behavior.
+- Debug and Release solution builds pass with 0 warnings / 0 errors; tests pass at 101/101.
+
+## 2026-07-05 Watcher Startup Summary Pass
+
+- `FolderWatcher.Start()` now returns requested, canonical, active, and skipped root counts.
+- Repeated `Start()` calls are idempotent and return the original summary instead of registering duplicate `FileSystemWatcher` instances.
+- The app logs watcher coverage during configuration, making missing Portal or desktop refresh coverage easier to diagnose without adding UI noise.
+- Tests cover mixed valid/duplicate/missing/malformed roots, repeated startup behavior, and skipped-root resync reentrancy.
+- Debug and Release solution builds pass with 0 warnings / 0 errors; tests pass at 104/104.
+
+## 2026-07-05 Portal File Operation Boundary Pass
+
+- Added `BoxItemFileOperationPolicy` to define which box item sources may perform filesystem rename.
+- Standard box files, folders, and shortcuts keep in-box rename support; Folder Portal and text/note items are read-only for filesystem rename.
+- Portal item context menus no longer show `Rename`; the app command handler still blocks and audits a rename request if one arrives through another path.
+- Portal entries keep lower-risk actions: open, reveal in Explorer, copy path, in-box folder navigation, and opening the current backing folder.
+- Debug and Release solution builds pass with 0 warnings / 0 errors; tests pass at 110/110.
+
+## 2026-07-05 Lifecycle Audit Pass
+
+- Startup completion now writes a `Lifecycle/Startup/Succeeded` audit event after settings, boxes, portals, notes, rendering, tray, recovery hooks, watcher, timers, and initial snapshot handling are configured.
+- Startup audit details include box count, Portal count, low-presence mode, hidden state, and watcher active/skipped root counts.
+- Closing the window into the tray records `Lifecycle/HideToTray/Succeeded` without treating it as process exit.
+- Explicit tray exit records `Lifecycle/Exit/Requested` after pending automatic snapshot work, including uptime, box count, hidden state, and pending-render state.
+- Lifecycle audit write failures are contained to the debug logger so they do not block startup, hide-to-tray, or exit behavior.
+- Debug and Release solution builds pass with 0 warnings / 0 errors; tests pass at 110/110.
+
+## 2026-07-05 Structured Audit Retention Pass
+
+- `SqliteStateStore` now has a default structured audit retention cap of 5,000 `audit_log` rows.
+- `AppendAuditAsync` prunes older audit rows in the same write lock and transaction after each insert, preventing unbounded audit growth during long-running desktop use.
+- A public `PruneAuditEventsAsync` path supports explicit retention maintenance and rejects invalid retention values below one.
+- Storage tests cover automatic newest-record retention with a small test cap and invalid retention rejection.
+- Debug and Release solution builds pass with 0 warnings / 0 errors; tests pass at 112/112.
+
+## 2026-07-05 Bounded Crash Log Pass
+
+- Added `BoundedTextLog` for append-only text logs with a retention byte cap.
+- Crash handlers now write `%LOCALAPPDATA%\HerverDesk\logs\crash.log` through the bounded writer instead of unbounded `File.AppendAllText`.
+- `crash.log` keeps the newest content up to 1 MB, limiting persistent file growth during repeated exception reporting while preserving recent diagnostics.
+- Storage tests cover newest-content retention and rejection of retention caps below 1 KB.
+- Debug and Release solution builds pass with 0 warnings / 0 errors; tests pass at 114/114.
+
+## 2026-07-05 Performance Telemetry Pass
+
+- App startup timing now begins in `OnStartup` and is carried into the main window initialization path.
+- Startup lifecycle audit and debug logs include startup elapsed milliseconds and first real render elapsed milliseconds, with hidden-startup renders marked as deferred.
+- First real visual-tree render is recorded once when `BoxSurface.RenderBoxes` actually runs.
+- Desktop refresh debug telemetry reports root count, desktop item count, managed-folder item count, visible item count, overflow-box count, and elapsed milliseconds.
+- Folder Portal refresh debug telemetry reports Portal status, visible item count, `HasMore`, and elapsed milliseconds.
+- Together with existing periodic CPU and working-set sampling, runtime telemetry now covers startup time, first render, idle CPU, memory, and large-directory scan duration indicators.
+- Debug and Release solution builds pass with 0 warnings / 0 errors; tests pass at 114/114.
+
+## 2026-07-05 Performance Budget Warning Pass
+
+- Added a core `PerformanceBudget` evaluator for startup, first render, desktop refresh, Folder Portal refresh, CPU, and working-set warning thresholds.
+- Main window telemetry now keeps the existing info logs and emits focused warning logs only when a measured value exceeds the default budget, with context such as box counts, Portal status, visible item count, or sample type.
+- This turns the previous observability-only pass into actionable runtime diagnostics while keeping hard pass/fail decisions for release and long-run soak evidence outside the app loop.
+- Unit coverage now includes startup, first-render, desktop-refresh, Portal-refresh, CPU, and working-set budget evaluation.
+
+## 2026-07-05 Published Soak Budget Gate Pass
+
+- Tightened the default published-soak resource gate from broad smoke-test limits to short-soak release limits: average CPU <= 2%, peak working set <= 256 MB, and peak private memory <= 256 MB.
+- Soak reports now include per-metric `resourceThresholds` and `resourceThresholdBreaches`, making CPU, working-set, and private-memory failures directly attributable in the JSON artifact.
+- The soak gate now also requires at least one resource sample, preventing an early or undersampled run from looking like a valid lightweight/stability pass.
+- A fresh hidden-low-presence 10-second published soak passed the tightened gate with 10 samples, 0.1% average CPU, 162.836 MB peak working set, 206.094 MB peak private memory, no crash-log growth, and zero resource-threshold breaches.
+- These limits are still evidence gates for automated short soaks, not a claim that the final 50-120 MB memory ambition or multi-day physical validation is complete.
+
+## 2026-07-05 Release Manifest Signing Evidence Pass
+
+- Release manifests now record actual Authenticode summaries for the app executable and installer instead of deriving trust state from signing environment variables.
+- The update-facing manifest `signed` field is true only when the installer file exists and has a valid Authenticode signature.
+- `signtool.exe` and `ISCC.exe` non-zero exit codes now fail the release script, preventing misleading release manifests after failed signing or packaging.
+- The release script removes the current-version installer before packaging, guarded by an `artifacts/installer` path check, so missing Inno Setup cannot accidentally carry a stale installer into a fresh manifest.
+- Update manifest parsing also understands `signing.installer.isValid`, preserving signed-state display if a future manifest omits the legacy top-level `signed` field.

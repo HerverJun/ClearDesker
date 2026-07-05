@@ -46,10 +46,13 @@ public partial class MainWindow : Window
     private readonly DesktopLifecycleService _desktopLifecycle;
     private readonly StartupTaskService _startupTask;
     private readonly PerformanceSampler _performanceSampler;
+    private readonly PerformanceBudget _performanceBudget = PerformanceBudget.Default;
     private readonly AppLogger _logger;
     private readonly DispatcherTimer _saveTimer;
     private readonly DispatcherTimer _performanceTimer;
     private readonly DispatcherTimer _autoSnapshotTimer;
+    private readonly DateTimeOffset _processStartedUtc = DateTimeOffset.UtcNow;
+    private readonly long _startupStartedTimestamp;
     private readonly Dictionary<string, IReadOnlyList<BoxItemView>> _boxItems = new(StringComparer.Ordinal);
     private readonly Dictionary<string, IReadOnlyList<BoxItemView>> _portalItems = new(StringComparer.Ordinal);
     private readonly Dictionary<string, IReadOnlyList<BoxItemView>> _noteItems = new(StringComparer.Ordinal);
@@ -66,6 +69,7 @@ public partial class MainWindow : Window
     private bool _peekMode;
     private bool _wasVisibleBeforePeek;
     private bool _renderPendingWhileHidden;
+    private double? _firstRenderElapsedMs;
     private IntPtr _windowHandle;
 
     public MainWindow(
@@ -87,6 +91,7 @@ public partial class MainWindow : Window
         DesktopLifecycleService desktopLifecycle,
         StartupTaskService startupTask,
         PerformanceSampler performanceSampler,
+        long startupStartedTimestamp,
         AppLogger logger)
     {
         _paths = paths;
@@ -107,6 +112,7 @@ public partial class MainWindow : Window
         _desktopLifecycle = desktopLifecycle;
         _startupTask = startupTask;
         _performanceSampler = performanceSampler;
+        _startupStartedTimestamp = startupStartedTimestamp;
         _logger = logger;
 
         InitializeComponent();
@@ -145,6 +151,7 @@ public partial class MainWindow : Window
             await EnsureDefaultRulesAsync().ConfigureAwait(true);
         }
 
+        await RepairStandardBoxTitleCollisionsAsync("startup").ConfigureAwait(true);
         PositionDesktopSurface();
         await ApplyTransparentDefaultAsync().ConfigureAwait(true);
         _boxes = _layoutEngine.EnsureAllVisible(_boxes, _monitorService.GetMonitors()).ToList();
@@ -184,11 +191,20 @@ public partial class MainWindow : Window
         ConfigureTray();
         ConfigureShellRecovery();
         ConfigureDesktopLifecycle();
-        ConfigureWatcher();
+        var watcherSummary = ConfigureWatcher();
         ApplyCommandBarPresence(pointerInside: false);
         _performanceTimer.Start();
         _autoSnapshotTimer.Start();
         await EnsureInitialAutoSnapshotAsync().ConfigureAwait(true);
+        var startupElapsedMs = ElapsedMilliseconds(_startupStartedTimestamp);
+        await TryAppendLifecycleAuditAsync(
+            "Startup",
+            "Succeeded",
+            $"StartupMs={startupElapsedMs:F0}; firstRenderMs={FormatElapsedMetric(_firstRenderElapsedMs)}; boxes={_boxes.Count}; portals={_boxes.Count(box => box.Kind == BoxKind.Portal)}; lowPresence={_settings.LowPresenceMode}; hidden={!IsVisible}; watcherActive={watcherSummary.ActiveRootCount}; watcherSkipped={watcherSummary.SkippedRootCount}").ConfigureAwait(true);
+        _logger.LogInformation($"Startup completed in {startupElapsedMs:F0} ms; firstRender={FormatElapsedMetric(_firstRenderElapsedMs)}.");
+        LogPerformanceBudgetBreach(
+            PerformanceBudgetEvaluator.CheckStartup(startupElapsedMs, _performanceBudget),
+            $"boxes={_boxes.Count}; portals={_boxes.Count(box => box.Kind == BoxKind.Portal)}; hidden={!IsVisible}");
 
         UpdateStatus("Ready");
     }
@@ -265,7 +281,7 @@ public partial class MainWindow : Window
         UpdateStatus($"{reason} recovered.");
     }
 
-    private void ConfigureWatcher()
+    private FolderWatcherStartSummary ConfigureWatcher()
     {
         _watcher?.Dispose();
         var roots = GetWatchedRoots();
@@ -291,7 +307,14 @@ public partial class MainWindow : Window
                 }
             });
         };
-        _watcher.Start();
+        var startSummary = _watcher.Start();
+        _logger.LogInformation(
+            "File watcher configured: requested {RequestedRootCount}, canonical {CanonicalRootCount}, active {ActiveRootCount}, skipped {SkippedRootCount}.",
+            startSummary.RequestedRootCount,
+            startSummary.CanonicalRootCount,
+            startSummary.ActiveRootCount,
+            startSummary.SkippedRootCount);
+        return startSummary;
     }
 
     private IReadOnlyList<string> GetWatchedRoots()
@@ -392,9 +415,10 @@ public partial class MainWindow : Window
             return;
         }
 
+        var uniqueTitle = BoxTitleUniqueness.MakeUniqueStandardBoxTitle(title, _boxes);
         var box = new BoxDefinition
         {
-            Title = title.Trim(),
+            Title = uniqueTitle,
             Bounds = new BoxBounds(90 + _boxes.Count * 22, 90 + _boxes.Count * 18, 320, 260),
             Style = new BoxStyle { Opacity = GlassOpacity },
             ZIndex = _boxes.Count
@@ -489,6 +513,9 @@ public partial class MainWindow : Window
             case BoxCommandKind.NavigatePortalUp:
                 await NavigatePortalUpAsync(args.Box).ConfigureAwait(true);
                 break;
+            case BoxCommandKind.NavigatePortalRoot:
+                await NavigatePortalRootAsync(args.Box).ConfigureAwait(true);
+                break;
             case BoxCommandKind.AddNote:
                 await AddNoteAsync(args.Box).ConfigureAwait(true);
                 break;
@@ -498,11 +525,20 @@ public partial class MainWindow : Window
             case BoxCommandKind.CycleTheme:
                 await CycleBoxThemeAsync(args.Box).ConfigureAwait(true);
                 break;
+            case BoxCommandKind.ChangeBackgroundImage:
+                await ChangeBoxBackgroundImageAsync(args.Box).ConfigureAwait(true);
+                break;
             case BoxCommandKind.CycleSortMode:
                 await CycleSortModeAsync(args.Box).ConfigureAwait(true);
                 break;
             case BoxCommandKind.CycleViewMode:
                 await CycleViewModeAsync(args.Box).ConfigureAwait(true);
+                break;
+            case BoxCommandKind.ToggleLock:
+                await ToggleBoxLockAsync(args.Box).ConfigureAwait(true);
+                break;
+            case BoxCommandKind.OpenBackingFolder:
+                await OpenBoxBackingFolderAsync(args.Box).ConfigureAwait(true);
                 break;
             case BoxCommandKind.LoadMoreItems:
                 await LoadMoreItemsAsync(args.Box).ConfigureAwait(true);
@@ -518,7 +554,10 @@ public partial class MainWindow : Window
             return;
         }
 
-        var nextBox = box with { Title = title.Trim() };
+        var nextTitle = box.Kind == BoxKind.Standard
+            ? BoxTitleUniqueness.MakeUniqueStandardBoxTitle(title, _boxes, box.Id)
+            : title.Trim();
+        var nextBox = box with { Title = nextTitle };
         await RenameManagedBoxDirectoryAsync(box, nextBox).ConfigureAwait(true);
         ReplaceBox(nextBox);
         await FlushBoxesAsync().ConfigureAwait(true);
@@ -735,6 +774,70 @@ public partial class MainWindow : Window
         UpdateStatus("All box themes updated.");
     }
 
+    private async Task ChangeBoxBackgroundImageAsync(BoxDefinition box)
+    {
+        if (!string.IsNullOrWhiteSpace(box.Style.BackgroundImagePath))
+        {
+            var choice = MessageBox.Show(
+                this,
+                $"'{box.Title}' already has a background image.{Environment.NewLine}{Environment.NewLine}Choose Yes to select a new image. Choose No to clear the current image.",
+                "HerverDesk",
+                MessageBoxButton.YesNoCancel,
+                MessageBoxImage.Question);
+
+            if (choice == MessageBoxResult.Cancel)
+            {
+                return;
+            }
+
+            if (choice == MessageBoxResult.No)
+            {
+                await SetBoxBackgroundImageAsync(box, null, "ClearBoxBackground").ConfigureAwait(true);
+                return;
+            }
+        }
+
+        var dialog = new OpenFileDialog
+        {
+            CheckFileExists = true,
+            Filter = "Image files (*.png;*.jpg;*.jpeg;*.bmp;*.gif;*.tif;*.tiff)|*.png;*.jpg;*.jpeg;*.bmp;*.gif;*.tif;*.tiff|All files (*.*)|*.*",
+            Multiselect = false,
+            Title = "Choose box background image"
+        };
+
+        if (dialog.ShowDialog(this) != true)
+        {
+            return;
+        }
+
+        var imagePath = Path.GetFullPath(dialog.FileName);
+        await SetBoxBackgroundImageAsync(box, imagePath, "SetBoxBackground").ConfigureAwait(true);
+    }
+
+    private async Task SetBoxBackgroundImageAsync(BoxDefinition box, string? imagePath, string auditAction)
+    {
+        var next = box with
+        {
+            Style = box.Style with { BackgroundImagePath = imagePath }
+        };
+
+        ReplaceBox(next);
+        await FlushBoxesAsync().ConfigureAwait(true);
+        MarkLayoutDirty();
+        Render();
+
+        await _store.AppendAuditAsync(new AuditEvent
+        {
+            Category = "Layout",
+            Action = auditAction,
+            Result = "Succeeded",
+            OldPath = box.Style.BackgroundImagePath,
+            NewPath = imagePath,
+            Reason = box.Title
+        }).ConfigureAwait(true);
+        UpdateStatus(imagePath is null ? "Box background cleared." : "Box background updated.");
+    }
+
     private async Task CycleSortModeAsync(BoxDefinition box)
     {
         var next = box.SortMode switch
@@ -770,6 +873,16 @@ public partial class MainWindow : Window
         MarkLayoutDirty();
         Render();
         UpdateStatus($"View: {next}.");
+    }
+
+    private async Task ToggleBoxLockAsync(BoxDefinition box)
+    {
+        var next = box with { IsLocked = !box.IsLocked };
+        ReplaceBox(next);
+        await FlushBoxesAsync().ConfigureAwait(true);
+        MarkLayoutDirty();
+        Render();
+        UpdateStatus(next.IsLocked ? "Box layout locked." : "Box layout unlocked.");
     }
 
     private async Task LoadMoreItemsAsync(BoxDefinition box)
@@ -848,6 +961,34 @@ public partial class MainWindow : Window
                 Reason = "User renamed a standard box."
             }).ConfigureAwait(true);
         }
+    }
+
+    private async Task<int> RepairStandardBoxTitleCollisionsAsync(string trigger)
+    {
+        var normalized = BoxTitleUniqueness.EnsureUniqueStandardBoxTitles(_boxes).ToList();
+        var changedCount = _boxes
+            .Zip(normalized)
+            .Count(pair => !string.Equals(pair.First.Title, pair.Second.Title, StringComparison.Ordinal));
+        if (changedCount == 0)
+        {
+            return 0;
+        }
+
+        _boxes = normalized;
+        foreach (var box in _boxes)
+        {
+            await _store.UpsertBoxAsync(box).ConfigureAwait(true);
+        }
+
+        await _store.AppendAuditAsync(new AuditEvent
+        {
+            Category = "Layout",
+            Action = "NormalizeStandardBoxTitles",
+            Result = "Succeeded",
+            Reason = $"{trigger}: {changedCount} standard box title(s) made unique by backing-folder name."
+        }).ConfigureAwait(true);
+        MarkLayoutDirty();
+        return changedCount;
     }
 
     private async Task ApplyTransparentDefaultAsync()
@@ -1081,6 +1222,7 @@ public partial class MainWindow : Window
         }
 
         _boxes = _layoutEngine.EnsureAllVisible(match.Boxes, _monitorService.GetMonitors()).ToList();
+        var repairedTitles = await RepairStandardBoxTitleCollisionsAsync("restore-snapshot").ConfigureAwait(true);
         foreach (var box in _boxes)
         {
             await _store.UpsertBoxAsync(box).ConfigureAwait(true);
@@ -1091,7 +1233,7 @@ public partial class MainWindow : Window
         await RefreshAllNotesAsync().ConfigureAwait(true);
         MarkLayoutDirty();
         Render();
-        UpdateStatus("Snapshot restored.");
+        UpdateStatus(repairedTitles > 0 ? "Snapshot restored; box folder names made unique." : "Snapshot restored.");
     }
 
     private async Task ExportLayoutAsync()
@@ -1278,10 +1420,27 @@ public partial class MainWindow : Window
         var dialog = new QuickAccessDialog(this, entries);
         if (dialog.ShowDialog() == true && dialog.SelectedEntry is { } entry)
         {
-            var item = new BoxItemView(entry.DisplayName, entry.Path, entry.Kind, entry.Detail, entry.ModifiedUtc);
-            if (entry.Kind == ItemKind.Note)
+            var item = new BoxItemView(entry.DisplayName, entry.Path, entry.Kind, entry.Detail, entry.ModifiedUtc, SourceBoxId: entry.SourceBoxId);
+            var quickAccessResult = "Requested";
+            if (dialog.SelectedAction == QuickAccessAction.CopyPath)
+            {
+                if (entry.Kind == ItemKind.Note)
+                {
+                    UpdateStatus("Notes do not have file paths.");
+                    quickAccessResult = "Skipped";
+                }
+                else
+                {
+                    await CopyItemPathAsync(item, "QuickAccess").ConfigureAwait(true);
+                }
+            }
+            else if (entry.Kind == ItemKind.Note)
             {
                 await EditNoteAsync(item).ConfigureAwait(true);
+            }
+            else if (entry.TargetKind is QuickAccessTargetKind.StandardBoxFolder or QuickAccessTargetKind.PortalCurrentFolder)
+            {
+                await HandleQuickAccessFolderEntryAsync(entry, item, dialog.SelectedAction).ConfigureAwait(true);
             }
             else if (dialog.SelectedAction == QuickAccessAction.RevealInExplorer)
             {
@@ -1295,8 +1454,13 @@ public partial class MainWindow : Window
             await _store.AppendAuditAsync(new AuditEvent
             {
                 Category = "QuickAccess",
-                Action = dialog.SelectedAction == QuickAccessAction.RevealInExplorer ? "Reveal" : "Open",
-                Result = "Requested",
+                Action = dialog.SelectedAction switch
+                {
+                    QuickAccessAction.RevealInExplorer => "Reveal",
+                    QuickAccessAction.CopyPath => "CopyPath",
+                    _ => "Open"
+                },
+                Result = quickAccessResult,
                 OldPath = entry.Path,
                 Reason = trigger
             }).ConfigureAwait(true);
@@ -1304,6 +1468,82 @@ public partial class MainWindow : Window
         else
         {
             UpdateStatus("Quick access closed.");
+        }
+    }
+
+    private async Task HandleQuickAccessFolderEntryAsync(QuickAccessEntry entry, BoxItemView item, QuickAccessAction action)
+    {
+        if (action == QuickAccessAction.Open && TryGetQuickAccessSourceBox(entry, out var box))
+        {
+            await OpenBoxBackingFolderAsync(box).ConfigureAwait(true);
+            return;
+        }
+
+        if (action == QuickAccessAction.Open)
+        {
+            await OpenItemAsync(item).ConfigureAwait(true);
+            return;
+        }
+
+        if (action == QuickAccessAction.RevealInExplorer &&
+            entry.TargetKind == QuickAccessTargetKind.StandardBoxFolder &&
+            !Directory.Exists(entry.Path))
+        {
+            await TryCreateQuickAccessStandardFolderAsync(entry).ConfigureAwait(true);
+        }
+
+        RevealInExplorer(item);
+    }
+
+    private bool TryGetQuickAccessSourceBox(QuickAccessEntry entry, out BoxDefinition box)
+    {
+        box = new BoxDefinition();
+        if (string.IsNullOrWhiteSpace(entry.SourceBoxId))
+        {
+            return false;
+        }
+
+        var found = _boxes.FirstOrDefault(candidate => string.Equals(candidate.Id, entry.SourceBoxId, StringComparison.Ordinal));
+        if (found is null || (found.Kind != BoxKind.Standard && found.Kind != BoxKind.Portal))
+        {
+            return false;
+        }
+
+        box = found;
+        return true;
+    }
+
+    private async Task TryCreateQuickAccessStandardFolderAsync(QuickAccessEntry entry)
+    {
+        if (string.IsNullOrWhiteSpace(entry.Path))
+        {
+            return;
+        }
+
+        try
+        {
+            Directory.CreateDirectory(entry.Path);
+            await _store.AppendAuditAsync(new AuditEvent
+            {
+                Category = "Box",
+                Action = "RevealBackingFolder",
+                Result = "Created",
+                OldPath = entry.Path,
+                Reason = entry.SourceName
+            }).ConfigureAwait(true);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or ArgumentException or NotSupportedException)
+        {
+            await _store.AppendAuditAsync(new AuditEvent
+            {
+                Category = "Box",
+                Action = "RevealBackingFolder",
+                Result = "Failed",
+                OldPath = entry.Path,
+                FailureReason = ex.Message,
+                Reason = entry.SourceName
+            }).ConfigureAwait(true);
+            _logger.LogWarning(ex, "Failed to create standard box folder for Quick Access reveal {Directory}.", entry.Path);
         }
     }
 
@@ -1323,6 +1563,12 @@ public partial class MainWindow : Window
             {
                 continue;
             }
+
+            entries.Add(QuickAccessEntryFactory.FromStandardBoxFolder(
+                box.Id,
+                box.Title,
+                targetDirectory,
+                GetDirectoryModifiedUtc(targetDirectory)));
 
             var managedItems = SortItemDescriptors(await ScanDirectoryItemsAsync(targetDirectory).ConfigureAwait(true), box.SortMode);
             entries.AddRange(managedItems.Select(item => ToQuickAccessEntry(item, box.Title)));
@@ -1361,6 +1607,16 @@ public partial class MainWindow : Window
         foreach (var box in _boxes.Where(box => box.Kind == BoxKind.Portal).OrderBy(box => box.Title, StringComparer.OrdinalIgnoreCase))
         {
             var currentPath = GetPortalCurrentPath(box);
+            if (Directory.Exists(currentPath))
+            {
+                entries.Add(QuickAccessEntryFactory.FromPortalCurrentFolder(
+                    box.Id,
+                    box.Title,
+                    currentPath,
+                    PortalNavigation.FormatDisplayPath(box.PortalPath ?? currentPath, currentPath),
+                    GetDirectoryModifiedUtc(currentPath)));
+            }
+
             var portalItems = SortItemDescriptors(await ScanDirectoryItemsAsync(currentPath).ConfigureAwait(true), box.SortMode);
             entries.AddRange(portalItems.Select(item => ToQuickAccessEntry(item, box.Title)));
         }
@@ -1379,6 +1635,20 @@ public partial class MainWindow : Window
         }
 
         return QuickAccessIndex.Normalize(entries);
+    }
+
+    private static DateTimeOffset GetDirectoryModifiedUtc(string directory)
+    {
+        try
+        {
+            return Directory.Exists(directory)
+                ? new DateTimeOffset(Directory.GetLastWriteTimeUtc(directory), TimeSpan.Zero)
+                : DateTimeOffset.MinValue;
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or ArgumentException or NotSupportedException)
+        {
+            return DateTimeOffset.MinValue;
+        }
     }
 
     private async Task ShowSettingsAsync()
@@ -1606,27 +1876,31 @@ public partial class MainWindow : Window
             return;
         }
 
+        var started = Stopwatch.GetTimestamp();
         var currentPath = GetPortalCurrentPath(box);
         var visibleLimit = GetVisibleItemLimit(_portalVisibleItemLimits, box.Id);
         var listing = await _portalService.ListAsync(currentPath, pageSize: visibleLimit, sortMode: box.SortMode).ConfigureAwait(true);
-        _portalItems[box.Id] = listing.Items.Select(item => ToBoxItemView(item, box.Id, loadIcon: ShouldLoadItemIcons())).ToList();
+        _portalItems[box.Id] = listing.Items
+            .Select(item => ToBoxItemView(item, BoxKind.Portal, box.Id, loadIcon: ShouldLoadItemIcons()))
+            .ToList();
         if (listing.Status == PortalStatus.Ready)
         {
             _portalCurrentPaths[box.Id] = listing.Path;
+            var pathMessage = $"Portal: {PortalNavigation.FormatDisplayPath(box.PortalPath, listing.Path)}";
             if (listing.HasMore)
             {
                 _portalStatuses[box.Id] = new BoxStatusView(
-                    $"Showing first {listing.Items.Count} item(s); more kept in the folder.",
+                    $"{pathMessage}{Environment.NewLine}Showing first {listing.Items.Count} item(s); more kept in the folder.",
                     BoxCommandKind.LoadMoreItems);
             }
             else
             {
-                _portalStatuses.Remove(box.Id);
+                _portalStatuses[box.Id] = new BoxStatusView(pathMessage);
             }
         }
         else
         {
-            _portalStatuses[box.Id] = new BoxStatusView(listing.ErrorMessage ?? listing.Status.ToString());
+            _portalStatuses[box.Id] = new BoxStatusView(listing.ErrorMessage ?? listing.Status.ToString(), IsWarning: true);
             await _store.AppendAuditAsync(new AuditEvent
             {
                 Category = "Portal",
@@ -1636,6 +1910,13 @@ public partial class MainWindow : Window
                 Reason = listing.ErrorMessage ?? "Portal path is unavailable."
             }).ConfigureAwait(true);
         }
+
+        var elapsedMs = ElapsedMilliseconds(started);
+        _logger.LogInformation(
+            $"Portal refresh '{box.Title}' completed in {elapsedMs:F0} ms; status={listing.Status}; visible={listing.Items.Count}; hasMore={listing.HasMore}.");
+        LogPerformanceBudgetBreach(
+            PerformanceBudgetEvaluator.CheckPortalRefresh(elapsedMs, _performanceBudget),
+            $"portal='{box.Title}'; status={listing.Status}; visible={listing.Items.Count}; hasMore={listing.HasMore}");
     }
 
     private string GetPortalCurrentPath(BoxDefinition box)
@@ -1679,6 +1960,38 @@ public partial class MainWindow : Window
             Reason = box.Title
         }).ConfigureAwait(true);
         UpdateStatus($"Portal: {Path.GetFileName(parentPath)}");
+    }
+
+    private async Task NavigatePortalRootAsync(BoxDefinition box)
+    {
+        if (box.Kind != BoxKind.Portal || string.IsNullOrWhiteSpace(box.PortalPath))
+        {
+            return;
+        }
+
+        var currentPath = GetPortalCurrentPath(box);
+        var rootPath = PortalNavigation.GetRootPath(box.PortalPath);
+        if (string.Equals(rootPath, currentPath, StringComparison.OrdinalIgnoreCase))
+        {
+            UpdateStatus("Portal already at root.");
+            return;
+        }
+
+        _portalCurrentPaths[box.Id] = rootPath;
+        _portalVisibleItemLimits.Remove(box.Id);
+        await RefreshPortalAsync(box).ConfigureAwait(true);
+        ConfigureWatcher();
+        Render();
+        await _store.AppendAuditAsync(new AuditEvent
+        {
+            Category = "Portal",
+            Action = "NavigateRoot",
+            Result = "Succeeded",
+            OldPath = currentPath,
+            NewPath = rootPath,
+            Reason = box.Title
+        }).ConfigureAwait(true);
+        UpdateStatus($"Portal root: {Path.GetFileName(rootPath)}");
     }
 
     private async Task<bool> TryNavigatePortalDirectoryAsync(BoxItemView item)
@@ -1976,6 +2289,14 @@ public partial class MainWindow : Window
             },
             _settings.LowPresenceMode);
         _renderPendingWhileHidden = false;
+        if (_firstRenderElapsedMs is null)
+        {
+            _firstRenderElapsedMs = ElapsedMilliseconds(_startupStartedTimestamp);
+            _logger.LogInformation($"First render completed in {_firstRenderElapsedMs.Value:F0} ms.");
+            LogPerformanceBudgetBreach(
+                PerformanceBudgetEvaluator.CheckFirstRender(_firstRenderElapsedMs.Value, _performanceBudget),
+                $"boxes={_boxes.Count}; portals={_boxes.Count(box => box.Kind == BoxKind.Portal)}");
+        }
     }
 
     private void ToggleVisibility()
@@ -2097,6 +2418,11 @@ public partial class MainWindow : Window
         _autoSnapshotTimer.Stop();
         _performanceTimer.Stop();
         await SaveAutoSnapshotIfNeededAsync().ConfigureAwait(true);
+        var uptime = DateTimeOffset.UtcNow - _processStartedUtc;
+        await TryAppendLifecycleAuditAsync(
+            "Exit",
+            "Requested",
+            $"Uptime={FormatDuration(uptime)}; boxes={_boxes.Count}; hidden={!IsVisible}; pendingRender={_renderPendingWhileHidden}").ConfigureAwait(true);
         _hotkeys.UnregisterAll(_windowHandle);
         _tray.Dispose();
         _watcher?.Dispose();
@@ -2114,6 +2440,47 @@ public partial class MainWindow : Window
         e.Cancel = true;
         HideOverlay();
         _tray.Notify("HerverDesk", "Still running in the notification area.");
+        _ = TryAppendLifecycleAuditAsync(
+            "HideToTray",
+            "Succeeded",
+            "Window close requested; overlay hidden while the app kept running.");
+    }
+
+    private async Task TryAppendLifecycleAuditAsync(string action, string result, string reason)
+    {
+        try
+        {
+            await _store.AppendAuditAsync(new AuditEvent
+            {
+                Category = "Lifecycle",
+                Action = action,
+                Result = result,
+                Reason = reason
+            }).ConfigureAwait(true);
+        }
+        catch (Exception ex)
+        {
+            _logger.LogWarning(ex, "Failed to append lifecycle audit event {Action}.", action);
+        }
+    }
+
+    private static string FormatDuration(TimeSpan duration)
+    {
+        return duration.TotalHours >= 1
+            ? $"{duration.TotalHours:F1}h"
+            : duration.TotalMinutes >= 1
+                ? $"{duration.TotalMinutes:F1}m"
+                : $"{Math.Max(0, duration.TotalSeconds):F0}s";
+    }
+
+    private static double ElapsedMilliseconds(long startedTimestamp)
+    {
+        return (Stopwatch.GetTimestamp() - startedTimestamp) * 1000d / Stopwatch.Frequency;
+    }
+
+    private static string FormatElapsedMetric(double? elapsedMs)
+    {
+        return elapsedMs is null ? "deferred" : elapsedMs.Value.ToString("F0", CultureInfo.InvariantCulture);
     }
 
     private void LogPerformanceSample()
@@ -2123,7 +2490,25 @@ public partial class MainWindow : Window
             "Performance sample: CPU {CpuPercent:F2}% WorkingSet {WorkingSetMb:F1} MB",
             sample.CpuPercent,
             sample.WorkingSetBytes / 1024d / 1024d);
+        foreach (var breach in PerformanceBudgetEvaluator.CheckSample(sample, _performanceBudget))
+        {
+            LogPerformanceBudgetBreach(breach, "periodic sample");
+        }
     }
+
+    private void LogPerformanceBudgetBreach(PerformanceBudgetBreach? breach, string context)
+    {
+        if (breach is null)
+        {
+            return;
+        }
+
+        _logger.LogWarning(
+            $"Performance budget exceeded: {breach.Metric} {FormatBudgetValue(breach.Actual)}{breach.Unit} > {FormatBudgetValue(breach.Limit)}{breach.Unit}; {context}.");
+    }
+
+    private static string FormatBudgetValue(double value) =>
+        value.ToString("F1", CultureInfo.InvariantCulture);
 
     private void UpdateStatus(string status)
     {
@@ -2167,6 +2552,76 @@ public partial class MainWindow : Window
         }
     }
 
+    private async Task OpenBoxBackingFolderAsync(BoxDefinition box)
+    {
+        if (box.Kind != BoxKind.Standard && box.Kind != BoxKind.Portal)
+        {
+            return;
+        }
+
+        var path = box.Kind == BoxKind.Portal ? GetPortalCurrentPath(box) : GetBoxTargetDirectory(box);
+        if (string.IsNullOrWhiteSpace(path))
+        {
+            UpdateStatus("Folder unavailable.");
+            return;
+        }
+
+        var created = false;
+        try
+        {
+            if (box.Kind == BoxKind.Standard && !Directory.Exists(path))
+            {
+                Directory.CreateDirectory(path);
+                created = true;
+            }
+
+            if (!Directory.Exists(path))
+            {
+                await _store.AppendAuditAsync(new AuditEvent
+                {
+                    Category = box.Kind == BoxKind.Portal ? "Portal" : "Box",
+                    Action = "OpenBackingFolder",
+                    Result = "Failed",
+                    OldPath = path,
+                    FailureReason = "Folder is unavailable.",
+                    Reason = box.Title
+                }).ConfigureAwait(true);
+                UpdateStatus("Folder unavailable.");
+                return;
+            }
+
+            var process = Process.Start(new ProcessStartInfo
+            {
+                FileName = path,
+                UseShellExecute = true
+            });
+            process?.Dispose();
+            await _store.AppendAuditAsync(new AuditEvent
+            {
+                Category = box.Kind == BoxKind.Portal ? "Portal" : "Box",
+                Action = "OpenBackingFolder",
+                Result = created ? "CreatedAndOpened" : "Succeeded",
+                OldPath = path,
+                Reason = box.Title
+            }).ConfigureAwait(true);
+            UpdateStatus($"Folder: {box.Title}");
+        }
+        catch (Exception ex) when (ex is System.ComponentModel.Win32Exception or InvalidOperationException or IOException or UnauthorizedAccessException or ArgumentException or NotSupportedException)
+        {
+            await _store.AppendAuditAsync(new AuditEvent
+            {
+                Category = box.Kind == BoxKind.Portal ? "Portal" : "Box",
+                Action = "OpenBackingFolder",
+                Result = "Failed",
+                OldPath = path,
+                FailureReason = ex.Message,
+                Reason = box.Title
+            }).ConfigureAwait(true);
+            _logger.LogWarning(ex, "Failed to open backing folder {Directory}.", path);
+            UpdateStatus($"Open folder failed: {ex.Message}");
+        }
+    }
+
     private async Task HandleItemCommandAsync(BoxItemCommandEventArgs args)
     {
         switch (args.Command)
@@ -2176,6 +2631,9 @@ public partial class MainWindow : Window
                 break;
             case BoxItemCommandKind.RevealInExplorer:
                 RevealInExplorer(args.Item);
+                break;
+            case BoxItemCommandKind.CopyPath:
+                await CopyItemPathAsync(args.Item, "BoxItem").ConfigureAwait(true);
                 break;
             case BoxItemCommandKind.Rename:
                 await RenameItemAsync(args.Item).ConfigureAwait(true);
@@ -2189,6 +2647,43 @@ public partial class MainWindow : Window
             case BoxItemCommandKind.DeleteNote:
                 await DeleteNoteAsync(args.Item).ConfigureAwait(true);
                 break;
+        }
+    }
+
+    private async Task CopyItemPathAsync(BoxItemView item, string source)
+    {
+        if (string.IsNullOrWhiteSpace(item.Path))
+        {
+            UpdateStatus("Copy path failed: no path.");
+            return;
+        }
+
+        try
+        {
+            Clipboard.SetText(item.Path);
+            await _store.AppendAuditAsync(new AuditEvent
+            {
+                Category = "Clipboard",
+                Action = "CopyPath",
+                Result = "Succeeded",
+                OldPath = item.Path,
+                Reason = source
+            }).ConfigureAwait(true);
+            UpdateStatus($"Copied path: {item.DisplayName}");
+        }
+        catch (Exception ex) when (ex is InvalidOperationException or ArgumentException or System.Runtime.InteropServices.ExternalException)
+        {
+            await _store.AppendAuditAsync(new AuditEvent
+            {
+                Category = "Clipboard",
+                Action = "CopyPath",
+                Result = "Failed",
+                OldPath = item.Path,
+                FailureReason = ex.Message,
+                Reason = source
+            }).ConfigureAwait(true);
+            _logger.LogWarning(ex, "Failed to copy item path.");
+            UpdateStatus($"Copy path failed: {ex.Message}");
         }
     }
 
@@ -2220,6 +2715,20 @@ public partial class MainWindow : Window
 
     private async Task RenameItemAsync(BoxItemView item)
     {
+        if (!item.CanRename)
+        {
+            await _store.AppendAuditAsync(new AuditEvent
+            {
+                Category = "FileOperation",
+                Action = "Rename",
+                Result = "Blocked",
+                OldPath = item.Path,
+                Reason = "Rename is disabled for read-only box items."
+            }).ConfigureAwait(true);
+            UpdateStatus("Rename blocked: read-only item.");
+            return;
+        }
+
         if (string.IsNullOrWhiteSpace(item.Path) || (!File.Exists(item.Path) && !Directory.Exists(item.Path)))
         {
             UpdateStatus("Item missing");
@@ -2343,6 +2852,7 @@ public partial class MainWindow : Window
 
     private async Task RefreshDesktopItemsAsync()
     {
+        var started = Stopwatch.GetTimestamp();
         _boxItems.Clear();
         _boxStatuses.Clear();
         var standardBoxes = _boxes.Where(box => box.Kind == BoxKind.Standard).ToList();
@@ -2359,12 +2869,18 @@ public partial class MainWindow : Window
             standardBoxes.FirstOrDefault();
         if (inbox is null)
         {
+            var skippedElapsedMs = ElapsedMilliseconds(started);
+            _logger.LogInformation($"Desktop refresh skipped after {skippedElapsedMs:F0} ms; no standard boxes available.");
+            LogPerformanceBudgetBreach(
+                PerformanceBudgetEvaluator.CheckDesktopRefresh(skippedElapsedMs, _performanceBudget),
+                "no standard boxes available");
             return;
         }
 
         var grouped = standardBoxes
             .ToDictionary(box => box.Id, _ => new List<BoxItemSeed>(), StringComparer.Ordinal);
 
+        var managedItemCount = 0;
         foreach (var box in standardBoxes)
         {
             if (!targetDirectories.TryGetValue(box.Id, out var targetDirectory) || !Directory.Exists(targetDirectory))
@@ -2372,7 +2888,9 @@ public partial class MainWindow : Window
                 continue;
             }
 
-            foreach (var item in await ScanDirectoryItemsAsync(targetDirectory).ConfigureAwait(true))
+            var managedItems = await ScanDirectoryItemsAsync(targetDirectory).ConfigureAwait(true);
+            managedItemCount += managedItems.Count;
+            foreach (var item in managedItems)
             {
                 grouped[box.Id].Add(new BoxItemSeed(item));
             }
@@ -2415,6 +2933,15 @@ public partial class MainWindow : Window
                     BoxCommandKind.LoadMoreItems);
             }
         }
+
+        var visibleItemCount = _boxItems.Values.Sum(items => items.Count);
+        var hiddenItemCount = _boxStatuses.Count(status => status.Value.Command == BoxCommandKind.LoadMoreItems);
+        var elapsedMs = ElapsedMilliseconds(started);
+        _logger.LogInformation(
+            $"Desktop refresh completed in {elapsedMs:F0} ms; roots={roots.Count}; desktopItems={items.Count}; managedItems={managedItemCount}; visibleItems={visibleItemCount}; overflowBoxes={hiddenItemCount}.");
+        LogPerformanceBudgetBreach(
+            PerformanceBudgetEvaluator.CheckDesktopRefresh(elapsedMs, _performanceBudget),
+            $"roots={roots.Count}; desktopItems={items.Count}; managedItems={managedItemCount}; visibleItems={visibleItemCount}; overflowBoxes={hiddenItemCount}");
     }
 
     private Task<IReadOnlyList<ItemDescriptor>> ScanDirectoryItemsAsync(string directory)
@@ -2474,7 +3001,7 @@ public partial class MainWindow : Window
     private bool ShouldLoadItemIcons(bool forceRender = false) =>
         BoxItemIconLoadPolicy.ShouldLoadIcons(IsVisible, forceRender);
 
-    private BoxItemView ToBoxItemView(ItemDescriptor item, string? sourceBoxId = null, string? detailOverride = null, bool loadIcon = true)
+    private BoxItemView ToBoxItemView(ItemDescriptor item, BoxKind sourceBoxKind = BoxKind.Standard, string? sourceBoxId = null, string? detailOverride = null, bool loadIcon = true)
     {
         var detail = item.Kind switch
         {
@@ -2491,7 +3018,8 @@ public partial class MainWindow : Window
             detail,
             item.ModifiedUtc,
             SourceBoxId: sourceBoxId,
-            IconSource: loadIcon ? _shellIcons.GetIcon(item.CanonicalPath, item.Kind) : null);
+            IconSource: loadIcon ? _shellIcons.GetIcon(item.CanonicalPath, item.Kind) : null,
+            CanRename: BoxItemFileOperationPolicy.CanRename(sourceBoxKind, item.Kind));
     }
 
     private static BoxItemView ToBoxItemView(NoteItem note)
@@ -2625,9 +3153,7 @@ public partial class MainWindow : Window
 
     private static string SafeDirectoryName(string title)
     {
-        var invalid = Path.GetInvalidFileNameChars().ToHashSet();
-        var safe = new string(title.Select(ch => invalid.Contains(ch) ? '_' : ch).ToArray()).Trim();
-        return string.IsNullOrWhiteSpace(safe) ? "Box" : safe;
+        return BoxTitleUniqueness.SafeDirectoryName(title);
     }
 
     private string GetBoxTargetDirectory(BoxDefinition box)

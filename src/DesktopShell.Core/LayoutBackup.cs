@@ -65,7 +65,7 @@ public static class LayoutBackupCodec
         Validate(backup);
         ArgumentException.ThrowIfNullOrWhiteSpace(workspaceId);
 
-        return backup.Boxes
+        var boxes = backup.Boxes
             .Select((box, index) => box with
             {
                 WorkspaceId = workspaceId,
@@ -75,6 +75,7 @@ public static class LayoutBackupCodec
                 ZIndex = index
             })
             .ToList();
+        return BoxTitleUniqueness.EnsureUniqueStandardBoxTitles(boxes);
     }
 
     public static void Validate(LayoutBackup? backup)
@@ -187,7 +188,11 @@ public static class LayoutBackupCodec
     private static BoxStyle NormalizeStyle(BoxStyle? style)
     {
         style ??= new BoxStyle();
-        return style with { Opacity = Math.Clamp(style.Opacity, 0.2, 1.0) };
+        return style with
+        {
+            BackgroundImagePath = string.IsNullOrWhiteSpace(style.BackgroundImagePath) ? null : style.BackgroundImagePath.Trim(),
+            Opacity = Math.Clamp(style.Opacity, 0.2, 1.0)
+        };
     }
 
     private static bool IsFinitePositive(double value)

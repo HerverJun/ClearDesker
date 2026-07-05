@@ -65,6 +65,26 @@
 - [x] 2026-07-05 隐藏态低存在感推进：盒子层隐藏到托盘或 Peek 从隐藏态退出后会清空 `BoxSurface` 视觉树，后续 watcher/恢复路径在窗口隐藏时只更新内存数据并标记 pending，不再重建 WPF 盒子控件；下次显示或 Peek 时再强制补渲染，减少隐藏状态下的视觉树驻留和后台重建；新增 `OverlayRenderPolicy` 测试，Debug/Release 构建 0 warning/0 error，测试 78/78，安装器验证通过，漏洞检查无已知 vulnerable packages，发布版 30 秒 soak 通过且无 crash log 增长，平均 CPU 0%，峰值 working set 209.035 MB，峰值 private memory 190.949 MB。
 - [x] 2026-07-05 隐藏低存在感验证推进：`AppDataPaths.CreateDefault` 支持 `HERVERDESK_APPDATA_ROOT` 覆盖默认数据根，`tools/soak.ps1` 新增 `-HiddenLowPresence`，使用隔离 app-data 写入 `startMinimizedToTray=true` 与 `lowPresenceMode=true` 后启动发布版，并在结束后恢复进程环境变量；新增 app-data override 测试，Debug/Release 构建 0 warning/0 error，测试 80/80，安装器验证通过，漏洞检查无已知 vulnerable packages；最新默认发布版 30 秒 soak 通过且平均 CPU 0.133%、峰值 working set 194.879 MB、峰值 private memory 200.840 MB；最新隐藏低存在感 30 秒 soak 通过且平均 CPU 0%、峰值 working set 185.387 MB、峰值 private memory 179.086 MB。
 - [x] 2026-07-05 发布包体积卫生推进：Release 构建关闭 PDB/Debug symbols，App 发布限定 `SatelliteResourceLanguages=en-US`，`tools/release.ps1` 在确认路径位于 `artifacts/publish` 后清理旧 runtime 发布目录，避免旧 PDB 和多语言 satellite resource 残留；当前发布目录从先前观测的 415 个文件 / 142.60 MB 降至 253 个文件 / 134.10 MB，PDB 为 0、多语言资源目录为空，安装包 44.25 MB；Debug 测试 80/80、Release 构建/测试 80/80、安装器验证通过、漏洞检查无已知 vulnerable packages，发布目录仍无 `Microsoft.Extensions*`、`System.Windows.Forms*` 或 `WindowsFormsIntegration*` 残留；manifest 仍为未签名。
+- [x] 2026-07-05 盒子布局锁定推进：盒子头部新增 `L/U` 锁定切换，锁定后保留文件、Portal、文本、排序、主题、折叠和搜索等正常访问，但禁止标题栏拖动和右下角缩放误操作；SQLite schema 升至 v4 并新增 `is_locked`，v3 数据库迁移时默认未锁定；便携布局导入导出和布局快照会携带锁定状态；新增锁定状态持久化、v3 迁移和备份 round-trip 测试；Debug/Release 测试均通过 85/85。
+- [x] 2026-07-05 文件路径复制推进：盒内文件/文件夹/快捷方式/Portal 项目右键菜单新增 `Copy path`，聚焦项目后支持 `Ctrl+Shift+C` 复制真实文件系统路径；Quick Access 搜索结果新增 `Copy Path` 按钮和同快捷键；note 条目不会复制内部 `note:` 标识；剪贴板复制成功/失败写入审计日志且不移动或修改文件；Debug/Release 测试均通过 85/85。
+- [x] 2026-07-05 盒子背景图推进：盒子头部新增 `B` 背景图入口，可选择、更换或清除本地图片背景；背景图路径进入 `BoxStyle`，主题切换保留该路径，SQLite 和便携布局备份均可持久化/恢复；WPF 以 OnLoad 方式加载图片避免锁源文件，缺失或无效图片自动回退纯色背景，低存在感模式下以淡背景呈现；Debug/Release 测试均通过 86/86。
+- [x] 2026-07-05 Portal 路径感知推进：Folder Portal 盒内状态区始终显示当前受映射根约束的相对路径，进入子目录后不再只靠窗口状态栏提示；大目录溢出时保留 `More` 动作并同时显示当前位置；错误/警告状态与普通路径提示分色显示；路径显示逻辑下沉到 `PortalNavigation` 并新增 root/child 确定性测试；Debug/Release 测试均通过 87/87。
+- [x] 2026-07-05 背后文件夹直达推进：标准盒子和 Folder Portal 头部新增 `F` 入口；标准盒打开同名托管桌面目录，空盒首次使用时会先创建目录；Portal 打开当前盒内导航所在目录，继续受映射根目录约束；成功、创建后打开、目录不可用和启动失败均写入审计日志且不移动/删除文件；Debug/Release solution build 0 warning/0 error，测试均通过 87/87。
+- [x] 2026-07-05 Quick Access 目录入口推进：Quick Access 索引新增标准盒托管目录和 Folder Portal 当前目录入口；搜索结果可直接打开、定位或复制目录路径，打开动作复用既有背后目录审计路径，普通文件/Note 行为保持不变；新增目录入口 target kind/source box id 并补标准盒目录与 Portal 当前目录可搜索测试；Debug/Release solution build 0 warning/0 error，测试均通过 89/89。
+- [x] 2026-07-05 Portal 回根导航推进：Folder Portal 头部在 `Up` 之外新增 `Rt` 回根入口，可从深层子目录一步回到映射根目录；回根会重置当前 Portal 可见预算、刷新内容、重建 watcher 并记录 `NavigateRoot` 审计；`PortalNavigation.GetRootPath` 下沉根路径规范化并补 canonicalization 测试；Debug/Release solution build 0 warning/0 error，测试均通过 90/90。
+- [x] 2026-07-05 标准盒目录防碰撞推进：新建标准盒和重命名标准盒会按真实托管目录名自动生成唯一标题，避免同名盒或 `A:B` / `A_B` 这类安全目录名碰撞导致多个盒子共享一个桌面目录；Portal/Text 标题保持可复用；`SafeDirectoryName` 规则下沉到 Core 并补重复标题、非法字符碰撞、自身重命名和非标准盒复用测试；Debug/Release solution build 0 warning/0 error，测试均通过 94/94。
+- [x] 2026-07-05 标准盒旧数据防碰撞推进：启动加载旧 SQLite 布局、恢复旧快照、导入旧布局备份时也会归一化标准盒标题，防止历史同名盒继续共享同一个托管桌面目录；修复会持久化并写入 `NormalizeStandardBoxTitles` 审计；导入备份归一化下沉到 `LayoutBackupCodec.NormalizeImportedBoxes`；新增列表级归一化和导入备份归一化测试；Debug/Release solution build 0 warning/0 error，测试均通过 96/96。
+- [x] 2026-07-05 watcher 坏根韧性推进：`FolderWatcher` 构造时会跳过非法根路径，启动时逐个根目录创建 watcher，单个目录缺失、不可访问或 watcher 创建失败时不再拖垮整组监听；被跳过的根会触发 `ResyncRequested` 兜底刷新；新增非法根不抛异常和缺失根请求 resync 测试；Debug/Release solution build 0 warning/0 error，测试均通过 98/98。
+- [x] 2026-07-05 Portal 坏路径韧性推进：`PathNormalizer` 新增非抛异常 canonicalize 路径，`PortalService` 对格式非法的 Portal 路径返回 `Unavailable`，`PortalNavigation` 对非法 root/current path 回退到空根、root 或 `Unavailable` 显示，不再因坏导入数据或畸形路径字符串崩溃桌面层；新增 malformed Portal listing、非法 root 导航和非法 current path 回退测试；Debug/Release solution build 0 warning/0 error，测试均通过 101/101。
+- [x] 2026-07-05 watcher 启动摘要推进：`FolderWatcher.Start()` 返回请求根、规范化根、实际监听根和跳过根数量，重复 `Start()` 幂等返回首次摘要而不会重复注册监听器；主窗口 Debug 日志记录 watcher 覆盖摘要，便于排查 Portal/桌面刷新缺口；新增覆盖摘要、幂等启动和 skipped-root resync 重入测试；Debug/Release solution build 0 warning/0 error，测试均通过 104/104。
+- [x] 2026-07-05 Portal 文件操作边界推进：新增 `BoxItemFileOperationPolicy`，标准盒文件/目录/快捷方式保留盒内重命名，Folder Portal 与 Text/Note 条目默认禁止文件系统重命名；Portal 条目菜单不再显示 `Rename`，执行层若收到只读条目的 rename 请求会审计为 `Blocked`；保留打开、定位、复制路径、进入目录和打开背后文件夹等低风险操作；新增策略测试；Debug/Release solution build 0 warning/0 error，测试均通过 110/110。
+- [x] 2026-07-05 生命周期审计推进：主窗口初始化全部完成后写入 `Lifecycle/Startup/Succeeded` 审计，记录盒子数、Portal 数、低存在感、隐藏态和 watcher active/skipped root 计数；用户关闭窗口但保留托盘时写入 `Lifecycle/HideToTray/Succeeded`；托盘显式退出时在保存自动快照后写入 `Lifecycle/Exit/Requested`，包含运行时长、盒子数、隐藏态和 pending render 状态；生命周期审计失败仅写 Debug logger，不阻断启动或退出；Debug/Release solution build 0 warning/0 error，测试均通过 110/110。
+- [x] 2026-07-05 结构化审计保留推进：`SqliteStateStore` 新增默认 `audit_log` 保留上限 5000 条，`AppendAuditAsync` 写入后会在同一写锁/事务中修剪旧审计记录，并提供显式 `PruneAuditEventsAsync`；新增小上限自动修剪和非法 0 保留数测试，确认保留最新记录且拒绝无效策略；Debug/Release solution build 0 warning/0 error，测试均通过 112/112。
+- [x] 2026-07-05 crash log 保留推进：新增 `BoundedTextLog`，crash handler 写入 `%LOCALAPPDATA%\HerverDesk\logs\crash.log` 后会保留最新内容并将文件控制在 1MB 内，避免长时间异常环境下无限增长；新增保留最新 crash 内容和拒绝过小上限测试；Debug/Release solution build 0 warning/0 error，测试均通过 114/114。
+- [x] 2026-07-05 性能指标可观测性推进：App 启动起点从 `OnStartup` 传入主窗口，启动完成 lifecycle 审计与 Debug 日志记录 `StartupMs` 和 `firstRenderMs`；首次真实 `Render` 只记录一次，隐藏启动时标记为 `deferred`；桌面刷新记录 roots、桌面项、托管目录项、可见项、溢出盒数量和耗时，Portal 刷新记录状态、可见项、HasMore 和耗时；结合已有周期 CPU/working-set 采样，已覆盖启动时间、首次渲染、空闲 CPU、内存和大目录扫描耗时指标；Debug/Release solution build 0 warning/0 error，测试均通过 114/114。
+- [x] 2026-07-05 性能预算告警推进：新增 `PerformanceBudget` / `PerformanceBudgetEvaluator`，覆盖启动、首次渲染、桌面刷新、Folder Portal 刷新、CPU 和 working set 预算判断；主窗口保留既有 info 级遥测，并在超出默认预算时输出带上下文的 warning，便于把启动慢、首次渲染慢、大目录刷新慢或驻留占用异常直接暴露到调试日志；新增预算 evaluator 单测，Debug/Release solution build 0 warning/0 error，测试均通过 119/119。
+- [x] 2026-07-05 发布版 soak 预算门禁推进：`tools/soak.ps1` 默认资源门槛从宽松 smoke test 收紧为平均 CPU <= 2%、峰值 working set <= 256MB、峰值 private memory <= 256MB；报告新增 `resourceThresholds` / `resourceThresholdBreaches`，明确哪项资源超标；通过条件新增至少采到一个资源样本，避免无样本短测误判为通过；脚本语法检查通过，Debug/Release solution build 0 warning/0 error，测试均通过 119/119，`tools/release.ps1` 完成发布/安装包/manifest，最新 hidden-low-presence 10 秒发布版 soak 通过且 10 个样本、平均 CPU 0.1%、峰值 working set 162.836MB、峰值 private memory 206.094MB、crash log 无增长、资源 breach 为 0；该门禁是自动化短测证据，不代表 50-120MB 目标或多日真实桌面试用已完成。
+- [x] 2026-07-05 发布签名证据推进：`tools/release.ps1` 生成 manifest 时记录 app exe 与 installer 的实际 Authenticode 状态，顶层 `signed` 只在安装包真实有效签名时为 true；`signtool.exe` / `ISCC.exe` 非零退出码会中断发布；发布前会安全删除当前版本旧 installer，避免 Inno 缺失时旧安装包混入新 manifest；更新 manifest 解析支持 `signing.installer.isValid` 回退，保持签名状态展示向前兼容；脚本语法检查通过，Debug/Release solution build 0 warning/0 error，测试均通过 120/120，`tools/release.ps1` 完成发布/安装包/manifest，manifest 显示 `signed=false`、app/installer 均为 `NotSigned`，`tools/verify-installer.ps1` 通过且安装/启动烟测/卸载/启动项残留清理均正常。
 - [!] 原治理规则规定 Codex 不得自行批准 Human Owner 审计节点；本轮已完成审计材料和自动化验证，A0-A10 的最终人工签字仍需 Human Owner 在真实 Windows 桌面环境完成。
 
 ### 0.1 变更规则
@@ -476,12 +496,12 @@
 进入条件：
 
 - [ ] P3 退出标准满足。
-- [ ] Portal 文件操作安全边界已定义。
+- [x] Portal 文件操作安全边界已定义。
 
 架构任务：
 
 - [ ] 定义 Portal 盒子与普通盒子的模型差异。
-- [ ] 定义 Portal 的只读/可操作模式。
+- [x] 定义 Portal 的只读/可操作模式。
 - [ ] 定义大目录加载策略。
 - [ ] 定义断开路径、权限不足、网络盘不可达的错误态。
 
@@ -495,7 +515,7 @@
 - [ ] 支持权限不足错误态。
 - [ ] 支持大目录增量加载或分页加载，避免 UI 卡死。
 - [ ] 支持网络盘/可移动盘断开时降级。
-- [ ] 明确 Portal 内文件操作策略，默认避免危险操作。
+- [x] 明确 Portal 内文件操作策略，默认避免危险操作。
 
 验证任务：
 
@@ -508,7 +528,7 @@
 
 - [ ] 可用 Folder Portal。
 - [ ] Portal 异常场景测试。
-- [ ] Portal 安全边界说明。
+- [x] Portal 安全边界说明。
 
 退出标准：
 
@@ -585,7 +605,7 @@
 - [ ] 避免使用系统保留热键。
 - [ ] 实现启动项设置，默认关闭。
 - [ ] 启动项变更写入日志。
-- [ ] 实现空闲 CPU/内存采样。
+- [x] 实现空闲 CPU/内存采样。
 
 验证任务：
 
@@ -626,7 +646,7 @@
 - [ ] 实现未处理异常日志。
 - [ ] 实现崩溃后最近布局恢复。
 - [ ] 实现状态写入原子性或备份策略。
-- [ ] 实现性能预算监控：启动时间、首次渲染、空闲 CPU、内存。
+- [x] 实现性能预算监控：启动时间、首次渲染、空闲 CPU、内存。
 - [ ] 优化大目录扫描和增量应用。
 - [ ] 建立手工验收脚本。
 
@@ -678,10 +698,10 @@
 - [ ] 验证安装、升级、卸载。
 - [ ] 验证卸载后是否保留用户数据，并提供明确选项。
 - [ ] 验证开机启动残留清理。
-- [ ] 实现发布脚本：restore、build、test、publish、package。
-- [ ] 预留代码签名流程。
-- [ ] 记录 SmartScreen 与签名策略。
-- [ ] 如必须实现更新检查，只允许检查更新和手动下载，不允许静默安装。
+- [x] 实现发布脚本：restore、build、test、publish、package。
+- [x] 预留代码签名流程。
+- [x] 记录 SmartScreen 与签名策略。
+- [x] 如必须实现更新检查，只允许检查更新和手动下载，不允许静默安装。
 
 验证任务：
 
@@ -722,7 +742,7 @@
 - [ ] SQLite 迁移必须有版本号。
 - [ ] 数据库写入必须通过统一存储层。
 - [ ] 用户数据目录和程序安装目录必须分离。
-- [ ] 日志保留策略必须明确，避免无限增长。
+- [x] 日志保留策略必须明确，避免无限增长。
 
 ### 7.3 文件安全
 
@@ -739,7 +759,7 @@
 - [ ] 记录启动、退出、崩溃、恢复、整理、规则命中、Portal 错误、热键冲突。
 - [ ] 日志级别区分 Debug、Info、Warning、Error、Audit。
 - [ ] 用户可找到日志位置。
-- [ ] 性能指标至少包含启动时间、首次渲染、空闲 CPU、内存、大目录扫描耗时。
+- [x] 性能指标至少包含启动时间、首次渲染、空闲 CPU、内存、大目录扫描耗时。
 
 ### 7.5 测试策略
 

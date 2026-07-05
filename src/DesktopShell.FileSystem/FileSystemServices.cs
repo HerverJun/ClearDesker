@@ -44,6 +44,20 @@ public static class PathNormalizer
         return fullPath.TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar);
     }
 
+    public static bool TryCanonicalize(string path, out string canonical)
+    {
+        try
+        {
+            canonical = Canonicalize(path);
+            return !string.IsNullOrWhiteSpace(canonical);
+        }
+        catch (Exception ex) when (ex is ArgumentException or IOException or NotSupportedException)
+        {
+            canonical = "";
+            return false;
+        }
+    }
+
     public static bool IsUnderRoot(string candidatePath, string rootPath)
     {
         var candidate = Canonicalize(candidatePath);
@@ -140,7 +154,17 @@ public sealed class PortalService
         SortMode sortMode = SortMode.Name,
         CancellationToken cancellationToken = default)
     {
-        var canonical = PathNormalizer.Canonicalize(path);
+        if (!PathNormalizer.TryCanonicalize(path, out var canonical))
+        {
+            return Task.FromResult(new PortalListing
+            {
+                Status = PortalStatus.Unavailable,
+                ErrorMessage = "Portal path is invalid.",
+                Page = page,
+                PageSize = pageSize
+            });
+        }
+
         if (!Directory.Exists(canonical))
         {
             return Task.FromResult(new PortalListing
@@ -205,15 +229,24 @@ public sealed class PortalService
 
 public static class PortalNavigation
 {
+    public static string GetRootPath(string rootPath)
+    {
+        return PathNormalizer.TryCanonicalize(rootPath, out var root) ? root : "";
+    }
+
     public static string ResolveCurrentPath(string rootPath, string? requestedPath)
     {
-        var root = PathNormalizer.Canonicalize(rootPath);
-        if (!Directory.Exists(root) || string.IsNullOrWhiteSpace(requestedPath))
+        var root = GetRootPath(rootPath);
+        if (string.IsNullOrWhiteSpace(root) || !Directory.Exists(root) || string.IsNullOrWhiteSpace(requestedPath))
         {
             return root;
         }
 
-        var requested = PathNormalizer.Canonicalize(requestedPath);
+        if (!PathNormalizer.TryCanonicalize(requestedPath, out var requested))
+        {
+            return root;
+        }
+
         return Directory.Exists(requested) && PathNormalizer.IsUnderRoot(requested, root)
             ? requested
             : root;
@@ -221,8 +254,13 @@ public static class PortalNavigation
 
     public static bool TryEnterDirectory(string rootPath, string targetPath, out string nextPath)
     {
-        var root = PathNormalizer.Canonicalize(rootPath);
-        var target = PathNormalizer.Canonicalize(targetPath);
+        var root = GetRootPath(rootPath);
+        if (string.IsNullOrWhiteSpace(root) || !PathNormalizer.TryCanonicalize(targetPath, out var target))
+        {
+            nextPath = root;
+            return false;
+        }
+
         if (Directory.Exists(root) &&
             Directory.Exists(target) &&
             PathNormalizer.IsUnderRoot(target, root))
@@ -237,7 +275,7 @@ public static class PortalNavigation
 
     public static string GetParentPath(string rootPath, string currentPath)
     {
-        var root = PathNormalizer.Canonicalize(rootPath);
+        var root = GetRootPath(rootPath);
         var current = ResolveCurrentPath(root, currentPath);
         if (string.Equals(current, root, StringComparison.OrdinalIgnoreCase))
         {
@@ -252,6 +290,32 @@ public static class PortalNavigation
 
         var canonicalParent = PathNormalizer.Canonicalize(parent);
         return PathNormalizer.IsUnderRoot(canonicalParent, root) ? canonicalParent : root;
+    }
+
+    public static string FormatDisplayPath(string rootPath, string currentPath)
+    {
+        var root = GetRootPath(rootPath);
+        if (string.IsNullOrWhiteSpace(root))
+        {
+            return "Unavailable";
+        }
+
+        var current = ResolveCurrentPath(root, currentPath);
+        var rootName = Path.GetFileName(root.TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar));
+        if (string.IsNullOrWhiteSpace(rootName))
+        {
+            rootName = root;
+        }
+
+        if (string.Equals(current, root, StringComparison.OrdinalIgnoreCase))
+        {
+            return rootName;
+        }
+
+        var relative = Path.GetRelativePath(root, current);
+        return string.IsNullOrWhiteSpace(relative) || relative == "."
+            ? rootName
+            : Path.Combine(rootName, relative);
     }
 }
 
@@ -599,20 +663,53 @@ public sealed class FileOperationExecutor
     }
 }
 
+public sealed record FolderWatcherStartSummary
+{
+    public int RequestedRootCount { get; init; }
+    public int CanonicalRootCount { get; init; }
+    public int ActiveRootCount { get; init; }
+    public int SkippedRootCount { get; init; }
+}
+
 public sealed class FolderWatcher : IDisposable
 {
     private readonly IReadOnlyList<string> _roots;
+    private readonly int _requestedRootCount;
+    private readonly int _invalidRootCount;
     private readonly TimeSpan _debounce;
     private readonly TimeSpan _fullResyncInterval;
     private readonly List<FileSystemWatcher> _watchers = [];
     private readonly ConcurrentDictionary<string, FileChange> _pending = new(StringComparer.OrdinalIgnoreCase);
     private readonly Timer _debounceTimer;
     private readonly Timer _resyncTimer;
+    private FolderWatcherStartSummary? _lastStartSummary;
+    private bool _started;
     private bool _disposed;
 
     public FolderWatcher(IEnumerable<string> roots, TimeSpan debounce, TimeSpan fullResyncInterval)
     {
-        _roots = roots.Select(PathNormalizer.Canonicalize).Distinct(StringComparer.OrdinalIgnoreCase).ToList();
+        ArgumentNullException.ThrowIfNull(roots);
+
+        var requestedRoots = roots.ToList();
+        var canonicalRoots = new List<string>();
+        var invalidRootCount = 0;
+        foreach (var root in requestedRoots)
+        {
+            if (TryCanonicalizeRoot(root) is { Length: > 0 } canonicalRoot)
+            {
+                canonicalRoots.Add(canonicalRoot);
+            }
+            else
+            {
+                invalidRootCount++;
+            }
+        }
+
+        _requestedRootCount = requestedRoots.Count;
+        _invalidRootCount = invalidRootCount;
+        _roots = canonicalRoots
+            .Distinct(StringComparer.OrdinalIgnoreCase)
+            .ToList();
         _debounce = debounce;
         _fullResyncInterval = fullResyncInterval;
         _debounceTimer = new Timer(FlushPending, null, Timeout.InfiniteTimeSpan, Timeout.InfiniteTimeSpan);
@@ -621,34 +718,63 @@ public sealed class FolderWatcher : IDisposable
 
     public event EventHandler<IReadOnlyList<FileChange>>? ChangesReady;
 
-    public void Start()
+    public FolderWatcherStartSummary Start()
     {
         ThrowIfDisposed();
 
+        if (_started && _lastStartSummary is not null)
+        {
+            return _lastStartSummary;
+        }
+
+        _started = true;
+        var skippedRoots = _invalidRootCount;
         foreach (var root in _roots)
         {
             if (!Directory.Exists(root))
             {
+                skippedRoots++;
                 continue;
             }
 
-            var watcher = new FileSystemWatcher(root)
+            try
             {
-                EnableRaisingEvents = true,
-                IncludeSubdirectories = false,
-                NotifyFilter = NotifyFilters.FileName | NotifyFilters.DirectoryName | NotifyFilters.LastWrite | NotifyFilters.Size
-            };
+                var watcher = new FileSystemWatcher(root)
+                {
+                    EnableRaisingEvents = true,
+                    IncludeSubdirectories = false,
+                    NotifyFilter = NotifyFilters.FileName | NotifyFilters.DirectoryName | NotifyFilters.LastWrite | NotifyFilters.Size
+                };
 
-            watcher.Created += (_, args) => Enqueue(FileChangeKind.Created, args.FullPath);
-            watcher.Changed += (_, args) => Enqueue(FileChangeKind.Changed, args.FullPath);
-            watcher.Deleted += (_, args) => Enqueue(FileChangeKind.Deleted, args.FullPath);
-            watcher.Renamed += (_, args) => Enqueue(FileChangeKind.Renamed, args.FullPath, args.OldFullPath);
-            watcher.Error += (_, _) => RaiseChanges([new FileChange { Kind = FileChangeKind.ResyncRequested }]);
+                watcher.Created += (_, args) => Enqueue(FileChangeKind.Created, args.FullPath);
+                watcher.Changed += (_, args) => Enqueue(FileChangeKind.Changed, args.FullPath);
+                watcher.Deleted += (_, args) => Enqueue(FileChangeKind.Deleted, args.FullPath);
+                watcher.Renamed += (_, args) => Enqueue(FileChangeKind.Renamed, args.FullPath, args.OldFullPath);
+                watcher.Error += (_, _) => RaiseChanges([new FileChange { Kind = FileChangeKind.ResyncRequested }]);
 
-            _watchers.Add(watcher);
+                _watchers.Add(watcher);
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or ArgumentException or NotSupportedException)
+            {
+                skippedRoots++;
+            }
         }
 
         _resyncTimer.Change(_fullResyncInterval, _fullResyncInterval);
+        _lastStartSummary = new FolderWatcherStartSummary
+        {
+            RequestedRootCount = _requestedRootCount,
+            CanonicalRootCount = _roots.Count,
+            ActiveRootCount = _watchers.Count,
+            SkippedRootCount = skippedRoots
+        };
+
+        if (skippedRoots > 0)
+        {
+            RaiseChanges([new FileChange { Kind = FileChangeKind.ResyncRequested }]);
+        }
+
+        return _lastStartSummary;
     }
 
     public void Dispose()
@@ -708,5 +834,10 @@ public sealed class FolderWatcher : IDisposable
     private void ThrowIfDisposed()
     {
         ObjectDisposedException.ThrowIf(_disposed, this);
+    }
+
+    private static string? TryCanonicalizeRoot(string root)
+    {
+        return PathNormalizer.TryCanonicalize(root, out var canonical) ? canonical : null;
     }
 }

@@ -60,6 +60,7 @@ public sealed class StorageTests
         var loaded = Assert.Single(boxes);
         Assert.Equal("Persisted", loaded.Title);
         Assert.Equal(300, loaded.Bounds.Width);
+        Assert.False(loaded.IsLocked);
     }
 
     [Fact]
@@ -238,6 +239,136 @@ public sealed class StorageTests
     }
 
     [Fact]
+    public async Task SqliteStore_MigratesVersion3DatabaseToBoxLockState()
+    {
+        using var temp = new TempDirectory();
+        var paths = AppDataPaths.Create(temp.Path);
+        paths.EnsureCreated();
+        await using (var connection = new Microsoft.Data.Sqlite.SqliteConnection($"Data Source={paths.DatabasePath};Pooling=False"))
+        {
+            await connection.OpenAsync();
+            await using var command = connection.CreateCommand();
+            command.CommandText = """
+                CREATE TABLE workspace (
+                    id TEXT PRIMARY KEY,
+                    name TEXT NOT NULL,
+                    is_default INTEGER NOT NULL DEFAULT 0,
+                    created_utc TEXT NOT NULL
+                );
+                CREATE TABLE box (
+                    id TEXT PRIMARY KEY,
+                    workspace_id TEXT NOT NULL,
+                    title TEXT NOT NULL,
+                    kind INTEGER NOT NULL,
+                    x REAL NOT NULL,
+                    y REAL NOT NULL,
+                    width REAL NOT NULL,
+                    height REAL NOT NULL,
+                    state INTEGER NOT NULL,
+                    sort_mode INTEGER NOT NULL,
+                    view_mode INTEGER NOT NULL DEFAULT 0,
+                    style_json TEXT NOT NULL,
+                    portal_path TEXT NULL,
+                    z_index INTEGER NOT NULL DEFAULT 0,
+                    updated_utc TEXT NOT NULL
+                );
+                CREATE TABLE note_item (
+                    id TEXT PRIMARY KEY,
+                    box_id TEXT NOT NULL,
+                    text TEXT NOT NULL,
+                    is_checked INTEGER NOT NULL DEFAULT 0,
+                    order_index INTEGER NOT NULL DEFAULT 0,
+                    created_utc TEXT NOT NULL,
+                    updated_utc TEXT NOT NULL
+                );
+                CREATE TABLE rule (
+                    id TEXT PRIMARY KEY,
+                    workspace_id TEXT NOT NULL,
+                    name TEXT NOT NULL,
+                    priority INTEGER NOT NULL,
+                    enabled INTEGER NOT NULL,
+                    matcher_json TEXT NOT NULL,
+                    target_box_id TEXT NOT NULL,
+                    updated_utc TEXT NOT NULL
+                );
+                CREATE TABLE layout_snapshot (
+                    id TEXT PRIMARY KEY,
+                    workspace_id TEXT NOT NULL,
+                    monitor_signature TEXT NOT NULL,
+                    created_utc TEXT NOT NULL,
+                    snapshot_json TEXT NOT NULL
+                );
+                CREATE TABLE audit_log (
+                    id TEXT PRIMARY KEY,
+                    timestamp_utc TEXT NOT NULL,
+                    category TEXT NOT NULL,
+                    action TEXT NOT NULL,
+                    result TEXT NOT NULL,
+                    rule_id TEXT NULL,
+                    old_path TEXT NULL,
+                    new_path TEXT NULL,
+                    failure_reason TEXT NULL,
+                    reason TEXT NOT NULL
+                );
+                INSERT INTO workspace (id, name, is_default, created_utc)
+                VALUES ('workspace-default', 'Default', 1, '2026-01-01T00:00:00Z');
+                INSERT INTO box (id, workspace_id, title, kind, x, y, width, height, state, sort_mode, view_mode, style_json, portal_path, z_index, updated_utc)
+                VALUES ('box-v3', 'workspace-default', 'Unlocked', 0, 1, 2, 300, 200, 0, 1, 2, '{"accentColor":"#2F6B5F","headerColor":"#1F2933","backgroundColor":"#F7FAFC","opacity":0.42}', NULL, 0, '2026-01-01T00:00:00Z');
+                PRAGMA user_version = 3;
+                """;
+            await command.ExecuteNonQueryAsync();
+        }
+
+        var store = new SqliteStateStore(paths);
+        await store.InitializeAsync();
+
+        var loaded = Assert.Single(await store.GetBoxesAsync(WorkspaceDefaults.DefaultWorkspaceId));
+        Assert.Equal("Unlocked", loaded.Title);
+        Assert.False(loaded.IsLocked);
+    }
+
+    [Fact]
+    public async Task SqliteStore_PersistsBoxLockState()
+    {
+        using var temp = new TempDirectory();
+        var store = new SqliteStateStore(AppDataPaths.Create(temp.Path));
+        await store.InitializeAsync();
+        var box = new BoxDefinition
+        {
+            Title = "Pinned",
+            IsLocked = true
+        };
+
+        await store.UpsertBoxAsync(box);
+
+        var loaded = Assert.Single(await store.GetBoxesAsync(WorkspaceDefaults.DefaultWorkspaceId));
+        Assert.True(loaded.IsLocked);
+    }
+
+    [Fact]
+    public async Task SqliteStore_PersistsBoxBackgroundImagePath()
+    {
+        using var temp = new TempDirectory();
+        var store = new SqliteStateStore(AppDataPaths.Create(temp.Path));
+        await store.InitializeAsync();
+        var box = new BoxDefinition
+        {
+            Title = "Visual",
+            Style = new BoxStyle
+            {
+                BackgroundImagePath = @"C:\Images\visual.png",
+                Opacity = 0.58
+            }
+        };
+
+        await store.UpsertBoxAsync(box);
+
+        var loaded = Assert.Single(await store.GetBoxesAsync(WorkspaceDefaults.DefaultWorkspaceId));
+        Assert.Equal(@"C:\Images\visual.png", loaded.Style.BackgroundImagePath);
+        Assert.Equal(0.58, loaded.Style.Opacity);
+    }
+
+    [Fact]
     public async Task SqliteStore_PersistsTextBoxNotes()
     {
         using var temp = new TempDirectory();
@@ -388,6 +519,70 @@ public sealed class StorageTests
 
         var audit = Assert.Single(events);
         Assert.Equal("Test", audit.Category);
+    }
+
+    [Fact]
+    public async Task SqliteStore_PrunesAuditEventsToRetentionAfterAppend()
+    {
+        using var temp = new TempDirectory();
+        var store = new SqliteStateStore(AppDataPaths.Create(temp.Path).DatabasePath, auditRetention: 2);
+        await store.InitializeAsync();
+
+        for (var index = 0; index < 4; index++)
+        {
+            await store.AppendAuditAsync(new AuditEvent
+            {
+                Id = $"audit-{index}",
+                TimestampUtc = DateTimeOffset.UtcNow.AddMinutes(index),
+                Category = "Test",
+                Action = "Append",
+                Result = "Succeeded",
+                Reason = $"unit test {index}"
+            });
+        }
+
+        var events = await store.GetAuditEventsAsync(limit: 10);
+
+        Assert.Equal(2, events.Count);
+        Assert.Equal(["audit-3", "audit-2"], events.Select(audit => audit.Id));
+    }
+
+    [Fact]
+    public async Task SqliteStore_PruneAuditEventsRejectsZeroRetention()
+    {
+        using var temp = new TempDirectory();
+        var store = new SqliteStateStore(AppDataPaths.Create(temp.Path));
+        await store.InitializeAsync();
+
+        await Assert.ThrowsAsync<ArgumentOutOfRangeException>(() => store.PruneAuditEventsAsync(0));
+    }
+
+    [Fact]
+    public void BoundedTextLog_TrimsCrashLogToMaxBytesAndKeepsNewestContent()
+    {
+        using var temp = new TempDirectory();
+        var logPath = Path.Combine(temp.Path, "logs", "crash.log");
+
+        for (var index = 0; index < 40; index++)
+        {
+            BoundedTextLog.AppendLine(logPath, $"crash-{index:D2} {new string('x', 80)}", maxBytes: 1024);
+        }
+
+        var content = File.ReadAllText(logPath);
+        var length = new FileInfo(logPath).Length;
+
+        Assert.True(length <= 1024, $"Expected log <= 1024 bytes, got {length}.");
+        Assert.Contains("crash-39", content);
+        Assert.DoesNotContain("crash-00", content);
+    }
+
+    [Fact]
+    public void BoundedTextLog_RejectsTinyRetention()
+    {
+        using var temp = new TempDirectory();
+        var logPath = Path.Combine(temp.Path, "crash.log");
+
+        Assert.Throws<ArgumentOutOfRangeException>(() => BoundedTextLog.AppendLine(logPath, "crash", maxBytes: 10));
     }
 
     [Fact]
