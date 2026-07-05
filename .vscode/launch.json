@@ -1,0 +1,35 @@
+{
+  "version": "0.2.0",
+  "configurations": [
+    {
+      "name": "HerverDesk App (Debug)",
+      "type": "coreclr",
+      "request": "launch",
+      "preLaunchTask": "build DesktopShell.App (Debug)",
+      "program": "${workspaceFolder}/src/DesktopShell.App/bin/Debug/net10.0-windows/DesktopShell.App.exe",
+      "args": [],
+      "cwd": "${workspaceFolder}",
+      "stopAtEntry": false,
+      "console": "internalConsole",
+      "internalConsoleOptions": "openOnSessionStart",
+      "env": {
+        "DOTNET_ENVIRONMENT": "Development"
+      }
+    },
+    {
+      "name": "HerverDesk App (Release)",
+      "type": "coreclr",
+      "request": "launch",
+      "preLaunchTask": "build DesktopShell.App (Release)",
+      "program": "${workspaceFolder}/src/DesktopShell.App/bin/Release/net10.0-windows/DesktopShell.App.exe",
+      "args": [],
+      "cwd": "${workspaceFolder}",
+      "stopAtEntry": false,
+      "console": "internalConsole",
+      "internalConsoleOptions": "openOnSessionStart",
+      "env": {
+        "DOTNET_ENVIRONMENT": "Production"
+      }
+    }
+  ]
+}

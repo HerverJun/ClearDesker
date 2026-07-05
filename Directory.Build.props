@@ -1,0 +1,21 @@
+<Project>
+  <PropertyGroup>
+    <AnalysisLevel>latest</AnalysisLevel>
+    <AnalysisMode>Recommended</AnalysisMode>
+    <CodeAnalysisTreatWarningsAsErrors>false</CodeAnalysisTreatWarningsAsErrors>
+    <EnforceCodeStyleInBuild>true</EnforceCodeStyleInBuild>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+    <TreatWarningsAsErrors>false</TreatWarningsAsErrors>
+    <WarningsAsErrors>nullable</WarningsAsErrors>
+    <!-- These analyzer suggestions are intentionally non-blocking for this WPF desktop app:
+         CA1822 keeps DI-friendly instance services; CA1848 is unnecessary for low-volume UI logs;
+         CA1707 preserves readable xUnit scenario names; CA1711 uses .NET event naming convention;
+         CA1859 keeps UI factory return types abstract; CA1001 is handled by WPF/host lifecycle. -->
+    <NoWarn>$(NoWarn);CA1001;CA1707;CA1711;CA1822;CA1848;CA1859</NoWarn>
+  </PropertyGroup>
+  <PropertyGroup Condition="'$(Configuration)' == 'Release'">
+    <DebugSymbols>false</DebugSymbols>
+    <DebugType>none</DebugType>
+  </PropertyGroup>
+</Project>
