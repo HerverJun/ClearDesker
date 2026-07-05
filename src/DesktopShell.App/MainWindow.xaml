@@ -1,0 +1,103 @@
+<Window x:Class="DesktopShell.App.MainWindow"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:ui="clr-namespace:DesktopShell.UI;assembly=DesktopShell.UI"
+        Title="HerverDesk"
+        Height="760"
+        Width="1240"
+        MinHeight="520"
+        MinWidth="860"
+        WindowStartupLocation="Manual"
+        WindowStyle="None"
+        AllowsTransparency="True"
+        ResizeMode="NoResize"
+        Background="Transparent"
+        ShowInTaskbar="False">
+  <Window.Resources>
+    <Style x:Key="CommandButton" TargetType="Button">
+      <Setter Property="MinWidth" Value="56" />
+      <Setter Property="Height" Value="28" />
+      <Setter Property="Margin" Value="3,0,0,0" />
+      <Setter Property="Padding" Value="9,0" />
+      <Setter Property="Foreground" Value="#F6FAFB" />
+      <Setter Property="Background" Value="#B01C252B" />
+      <Setter Property="BorderBrush" Value="#5CFFFFFF" />
+      <Setter Property="BorderThickness" Value="1" />
+      <Setter Property="FontSize" Value="12" />
+      <Setter Property="Cursor" Value="Hand" />
+      <Setter Property="Template">
+        <Setter.Value>
+          <ControlTemplate TargetType="Button">
+            <Border x:Name="Chrome"
+                    Background="{TemplateBinding Background}"
+                    BorderBrush="{TemplateBinding BorderBrush}"
+                    BorderThickness="{TemplateBinding BorderThickness}"
+                    CornerRadius="4"
+                    Padding="{TemplateBinding Padding}">
+              <ContentPresenter HorizontalAlignment="Center"
+                                VerticalAlignment="Center"
+                                RecognizesAccessKey="True" />
+            </Border>
+            <ControlTemplate.Triggers>
+              <Trigger Property="IsMouseOver" Value="True">
+                <Setter TargetName="Chrome" Property="Background" Value="#D326333A" />
+                <Setter TargetName="Chrome" Property="BorderBrush" Value="#90FFFFFF" />
+              </Trigger>
+              <Trigger Property="IsPressed" Value="True">
+                <Setter TargetName="Chrome" Property="Background" Value="#F0192329" />
+              </Trigger>
+              <Trigger Property="IsEnabled" Value="False">
+                <Setter Property="Opacity" Value="0.45" />
+              </Trigger>
+            </ControlTemplate.Triggers>
+          </ControlTemplate>
+        </Setter.Value>
+      </Setter>
+    </Style>
+  </Window.Resources>
+
+  <Grid>
+    <ui:BoxSurface x:Name="Surface" />
+
+    <Border x:Name="CommandBar"
+            HorizontalAlignment="Right"
+            VerticalAlignment="Top"
+            Margin="14"
+            Padding="8"
+            CornerRadius="7"
+            Background="#C8151D22"
+            BorderBrush="#3FFFFFFF"
+            BorderThickness="1">
+      <DockPanel LastChildFill="False">
+        <TextBlock x:Name="StatusText"
+                   DockPanel.Dock="Left"
+                   Foreground="#CFE2E8"
+                   FontSize="12"
+                   VerticalAlignment="Center"
+                   Margin="0,0,10,0"
+                   MinWidth="132"
+                   Text="Ready" />
+        <StackPanel DockPanel.Dock="Right" Orientation="Horizontal">
+          <Button x:Name="AddBoxButton" Style="{StaticResource CommandButton}" Content="+ Box" />
+          <Button x:Name="AddPortalButton" Style="{StaticResource CommandButton}" Content="Portal" />
+          <Button x:Name="AddTextBoxButton" Style="{StaticResource CommandButton}" Content="Text" />
+          <Button x:Name="DryRunButton" Style="{StaticResource CommandButton}" Content="Preview" />
+          <Button x:Name="ApplyButton" Style="{StaticResource CommandButton}" Content="Apply" />
+          <Button x:Name="RulesButton" Style="{StaticResource CommandButton}" Content="Rules" />
+          <Button x:Name="SnapshotButton" Style="{StaticResource CommandButton}" Content="Snap" />
+          <Button x:Name="RestoreButton" Style="{StaticResource CommandButton}" Content="Restore" />
+          <Button x:Name="ExportButton" Style="{StaticResource CommandButton}" Content="Export" />
+          <Button x:Name="ImportButton" Style="{StaticResource CommandButton}" Content="Import" />
+          <Button x:Name="FindButton" Style="{StaticResource CommandButton}" Content="Find" />
+          <Button x:Name="PeekButton" Style="{StaticResource CommandButton}" Content="Peek" />
+          <Button x:Name="GlassButton" Style="{StaticResource CommandButton}" Content="Glass" />
+          <Button x:Name="ThemeButton" Style="{StaticResource CommandButton}" Content="Theme" />
+          <Button x:Name="QuietButton" Style="{StaticResource CommandButton}" Content="Quiet" />
+          <Button x:Name="UpdateButton" Style="{StaticResource CommandButton}" Content="Update" />
+          <Button x:Name="SettingsButton" Style="{StaticResource CommandButton}" Content="Settings" />
+          <Button x:Name="HideButton" Style="{StaticResource CommandButton}" MinWidth="42" Content="Hide" />
+        </StackPanel>
+      </DockPanel>
+    </Border>
+  </Grid>
+</Window>

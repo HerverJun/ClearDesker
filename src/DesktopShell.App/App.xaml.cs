@@ -1,0 +1,155 @@
+using System.IO;
+using System.Windows;
+using DesktopShell.Core;
+using DesktopShell.FileSystem;
+using DesktopShell.Storage;
+using DesktopShell.Windows;
+using MessageBox = System.Windows.MessageBox;
+
+namespace DesktopShell.App;
+
+public partial class App : System.Windows.Application
+{
+    private Mutex? _singleInstance;
+    private AppComposition? _composition;
+    private bool _ownsSingleInstance;
+
+    protected override async void OnStartup(StartupEventArgs e)
+    {
+        base.OnStartup(e);
+
+        _singleInstance = new Mutex(initiallyOwned: true, "Global\\HerverDesk.DesktopShell.SingleInstance", out var isFirstInstance);
+        _ownsSingleInstance = isFirstInstance;
+        if (!isFirstInstance)
+        {
+            MessageBox.Show("HerverDesk is already running.", "HerverDesk", MessageBoxButton.OK, MessageBoxImage.Information);
+            Shutdown(0);
+            return;
+        }
+
+        var paths = AppDataPaths.CreateDefault("HerverDesk");
+        paths.EnsureCreated();
+        RegisterCrashHandlers(paths);
+
+        _composition = new AppComposition(paths);
+        await _composition.StateStore.InitializeAsync().ConfigureAwait(true);
+
+        var window = _composition.MainWindow;
+        MainWindow = window;
+        window.Show();
+    }
+
+    protected override void OnExit(ExitEventArgs e)
+    {
+        _composition?.Dispose();
+
+        if (_ownsSingleInstance)
+        {
+            _singleInstance?.ReleaseMutex();
+        }
+        _singleInstance?.Dispose();
+        base.OnExit(e);
+    }
+
+    private void RegisterCrashHandlers(AppDataPaths paths)
+    {
+        DispatcherUnhandledException += (_, args) =>
+        {
+            WriteCrash(paths, args.Exception);
+            args.Handled = true;
+            MessageBox.Show("HerverDesk caught an unexpected UI error. Details were written to the log directory.", "HerverDesk", MessageBoxButton.OK, MessageBoxImage.Error);
+        };
+
+        AppDomain.CurrentDomain.UnhandledException += (_, args) =>
+        {
+            if (args.ExceptionObject is Exception exception)
+            {
+                WriteCrash(paths, exception);
+            }
+        };
+
+        TaskScheduler.UnobservedTaskException += (_, args) =>
+        {
+            WriteCrash(paths, args.Exception);
+            args.SetObserved();
+        };
+    }
+
+    private static void WriteCrash(AppDataPaths paths, Exception exception)
+    {
+        paths.EnsureCreated();
+        var logPath = Path.Combine(paths.LogDirectory, "crash.log");
+        var line = $"{DateTimeOffset.UtcNow:O} {exception}{Environment.NewLine}";
+        File.AppendAllText(logPath, line);
+    }
+
+    private sealed class AppComposition : IDisposable
+    {
+        private readonly GlobalHotkeyService _hotkeys;
+        private readonly TrayController _tray;
+        private readonly ShellRecoveryService _shellRecovery;
+        private readonly DesktopLifecycleService _desktopLifecycle;
+        private bool _disposed;
+
+        public AppComposition(AppDataPaths paths)
+        {
+            var logger = new AppLogger();
+            var settingsStore = new JsonSettingsStore(paths);
+            StateStore = new SqliteStateStore(paths);
+            var ruleEngine = new RuleEngine();
+            var layoutEngine = new LayoutEngine();
+            var inventory = new DesktopInventory();
+            var portalService = new PortalService();
+            var updateCheckService = new UpdateCheckService();
+            var planner = new FileOperationPlanner(ruleEngine);
+            var executor = new FileOperationExecutor();
+            var monitorService = new MonitorService();
+            var shellIcons = new ShellIconService();
+            _hotkeys = new GlobalHotkeyService();
+            _tray = new TrayController();
+            _shellRecovery = new ShellRecoveryService();
+            _desktopLifecycle = new DesktopLifecycleService();
+            var performanceSampler = new PerformanceSampler();
+            var startupTask = new StartupTaskService("HerverDesk", Environment.ProcessPath ?? Environment.GetCommandLineArgs()[0]);
+
+            MainWindow = new MainWindow(
+                paths,
+                settingsStore,
+                StateStore,
+                inventory,
+                portalService,
+                updateCheckService,
+                planner,
+                executor,
+                ruleEngine,
+                layoutEngine,
+                monitorService,
+                shellIcons,
+                _hotkeys,
+                _tray,
+                _shellRecovery,
+                _desktopLifecycle,
+                startupTask,
+                performanceSampler,
+                logger);
+        }
+
+        public SqliteStateStore StateStore { get; }
+
+        public MainWindow MainWindow { get; }
+
+        public void Dispose()
+        {
+            if (_disposed)
+            {
+                return;
+            }
+
+            _shellRecovery.Dispose();
+            _desktopLifecycle.Dispose();
+            _tray.Dispose();
+            _hotkeys.Dispose();
+            _disposed = true;
+        }
+    }
+}
