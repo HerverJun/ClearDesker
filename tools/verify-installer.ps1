@@ -9,11 +9,11 @@ $root = Split-Path -Parent $PSScriptRoot
 Set-Location $root
 
 if ([string]::IsNullOrWhiteSpace($InstallerPath)) {
-  $InstallerPath = Join-Path $root "artifacts\installer\HerverDesk-Setup-0.1.0-beta.exe"
+  $InstallerPath = Join-Path $root "artifacts\installer\ClearDesker-Setup-0.1.0-beta.exe"
 }
 
 if ([string]::IsNullOrWhiteSpace($InstallDir)) {
-  $InstallDir = Join-Path $root "artifacts\install-test\HerverDesk Beta"
+  $InstallDir = Join-Path $root "artifacts\install-test\ClearDesker Beta"
 }
 
 if (-not (Test-Path $InstallerPath)) {
@@ -48,7 +48,7 @@ if (-not (Test-Path $exe)) {
   throw "Installed executable not found at '$exe'."
 }
 
-$crashLog = Join-Path $env:LOCALAPPDATA "HerverDesk\logs\crash.log"
+$crashLog = Join-Path $env:LOCALAPPDATA "ClearDesker\logs\crash.log"
 $beforeCrashLength = if (Test-Path $crashLog) { (Get-Item $crashLog).Length } else { 0 }
 $process = Start-Process -FilePath $exe -PassThru -WindowStyle Hidden
 Start-Sleep -Seconds $SmokeSeconds
@@ -80,7 +80,7 @@ $installDirExistsAfter = Test-Path $InstallDir
 $startupValue = $null
 $runKey = "HKCU:\Software\Microsoft\Windows\CurrentVersion\Run"
 if (Test-Path $runKey) {
-  $startupValue = (Get-ItemProperty -Path $runKey -Name "HerverDesk" -ErrorAction SilentlyContinue).HerverDesk
+  $startupValue = (Get-ItemProperty -Path $runKey -Name "ClearDesker" -ErrorAction SilentlyContinue).ClearDesker
 }
 
 $passed = $aliveAfterSmoke -and -not $crashLogGrew -and -not $installDirExistsAfter -and [string]::IsNullOrWhiteSpace($startupValue)

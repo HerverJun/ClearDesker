@@ -2,6 +2,7 @@ using System.ComponentModel;
 using System.Diagnostics;
 using System.Runtime.InteropServices;
 using DesktopShell.Core;
+using DesktopShell.Core;
 using Microsoft.Win32;
 
 namespace DesktopShell.Windows;
@@ -337,7 +338,7 @@ public sealed class TrayController : IDisposable
             uFlags = NativeMethods.NifMessage | NativeMethods.NifIcon | NativeMethods.NifTip,
             uCallbackMessage = CallbackMessage,
             hIcon = NativeMethods.LoadIcon(IntPtr.Zero, NativeMethods.IdiApplication),
-            szTip = "HerverDesk"
+            szTip = AppIdentity.Product
         };
     }
 

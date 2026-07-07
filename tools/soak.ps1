@@ -63,14 +63,14 @@ if ($HiddenLowPresence) {
 $crashLog = if ($appDataRoot) {
   Join-Path $appDataRoot "logs\crash.log"
 } else {
-  Join-Path $env:LOCALAPPDATA "HerverDesk\logs\crash.log"
+  Join-Path $env:LOCALAPPDATA "ClearDesker\logs\crash.log"
 }
 $beforeCrashLength = if (Test-Path $crashLog) { (Get-Item $crashLog).Length } else { 0 }
 $samples = [System.Collections.Generic.List[object]]::new()
 $startedUtc = (Get-Date).ToUniversalTime()
-$previousAppDataRoot = [Environment]::GetEnvironmentVariable("HERVERDESK_APPDATA_ROOT", "Process")
+$previousAppDataRoot = [Environment]::GetEnvironmentVariable("CLEARDESKER_APPDATA_ROOT", "Process")
 if ($appDataRoot) {
-  [Environment]::SetEnvironmentVariable("HERVERDESK_APPDATA_ROOT", $appDataRoot, "Process")
+  [Environment]::SetEnvironmentVariable("CLEARDESKER_APPDATA_ROOT", $appDataRoot, "Process")
 }
 
 $process = $null
@@ -120,7 +120,7 @@ finally {
     }
   }
 
-  [Environment]::SetEnvironmentVariable("HERVERDESK_APPDATA_ROOT", $previousAppDataRoot, "Process")
+  [Environment]::SetEnvironmentVariable("CLEARDESKER_APPDATA_ROOT", $previousAppDataRoot, "Process")
 }
 
 $endedUtc = (Get-Date).ToUniversalTime()

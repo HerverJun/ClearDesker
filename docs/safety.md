@@ -1,6 +1,6 @@
 # Safety Model
 
-HerverDesk follows a plan-audit-execute file model.
+ClearDesker follows a plan-audit-execute file model.
 
 1. `DesktopInventory` enumerates configured roots.
 2. `RuleEngine` explains why an item matches, does not match, or must be delayed.

@@ -4,7 +4,7 @@ internal sealed class TempDirectory : IDisposable
 {
     public TempDirectory()
     {
-        Path = System.IO.Path.Combine(System.IO.Path.GetTempPath(), "HerverDesk.Tests", Guid.NewGuid().ToString("N"));
+        Path = System.IO.Path.Combine(System.IO.Path.GetTempPath(), "ClearDesker.Tests", Guid.NewGuid().ToString("N"));
         Directory.CreateDirectory(Path);
     }
 

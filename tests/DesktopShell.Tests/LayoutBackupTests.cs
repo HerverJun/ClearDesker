@@ -32,6 +32,8 @@ public sealed class LayoutBackupTests
         var loaded = LayoutBackupCodec.Deserialize(json);
         var normalized = LayoutBackupCodec.NormalizeImportedBoxes(loaded, "workspace-imported");
 
+        Assert.Contains("\"format\": \"ClearDesker.LayoutBackup\"", json);
+        Assert.Contains("\"exportedBy\": \"ClearDesker\"", json);
         Assert.Contains("\"kind\": \"portal\"", json);
         Assert.Contains("\"viewMode\": \"compactList\"", json);
         Assert.Contains("\"isLocked\": true", json);

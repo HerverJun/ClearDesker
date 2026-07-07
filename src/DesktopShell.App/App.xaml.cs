@@ -20,16 +20,16 @@ public partial class App : System.Windows.Application
         base.OnStartup(e);
         var startupStartedTimestamp = Stopwatch.GetTimestamp();
 
-        _singleInstance = new Mutex(initiallyOwned: true, "Global\\HerverDesk.DesktopShell.SingleInstance", out var isFirstInstance);
+        _singleInstance = new Mutex(initiallyOwned: true, $"Global\\{AppIdentity.Product}.DesktopShell.SingleInstance", out var isFirstInstance);
         _ownsSingleInstance = isFirstInstance;
         if (!isFirstInstance)
         {
-            MessageBox.Show("HerverDesk is already running.", "HerverDesk", MessageBoxButton.OK, MessageBoxImage.Information);
+            MessageBox.Show($"{AppIdentity.Product} is already running.", AppIdentity.Product, MessageBoxButton.OK, MessageBoxImage.Information);
             Shutdown(0);
             return;
         }
 
-        var paths = AppDataPaths.CreateDefault("HerverDesk");
+        var paths = AppDataPaths.CreateDefault();
         paths.EnsureCreated();
         RegisterCrashHandlers(paths);
 
@@ -59,7 +59,11 @@ public partial class App : System.Windows.Application
         {
             WriteCrash(paths, args.Exception);
             args.Handled = true;
-            MessageBox.Show("HerverDesk caught an unexpected UI error. Details were written to the log directory.", "HerverDesk", MessageBoxButton.OK, MessageBoxImage.Error);
+            MessageBox.Show(
+                $"{AppIdentity.Product} caught an unexpected UI error. Details were written to the log directory.",
+                AppIdentity.Product,
+                MessageBoxButton.OK,
+                MessageBoxImage.Error);
         };
 
         AppDomain.CurrentDomain.UnhandledException += (_, args) =>
@@ -112,7 +116,7 @@ public partial class App : System.Windows.Application
             _shellRecovery = new ShellRecoveryService();
             _desktopLifecycle = new DesktopLifecycleService();
             var performanceSampler = new PerformanceSampler();
-            var startupTask = new StartupTaskService("HerverDesk", Environment.ProcessPath ?? Environment.GetCommandLineArgs()[0]);
+            var startupTask = new StartupTaskService(AppIdentity.Product, Environment.ProcessPath ?? Environment.GetCommandLineArgs()[0]);
 
             MainWindow = new MainWindow(
                 paths,

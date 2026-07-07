@@ -26,7 +26,7 @@
 - [x] 已实现布局快照保存/恢复、MonitorProfile 签名匹配和不可见盒子自动拉回。
 - [x] 已补齐 `README.md`、`docs/architecture.md`、`docs/data-model.md`、`docs/safety.md`、`docs/testing.md`、`docs/release.md`、`docs/spikes/desktop-layer.md`、`docs/audits/final-audit.md`、`docs/reports/final-debug-report.md`。
 - [x] 已创建 ADR-0001 至 ADR-0009；ADR-0010 仍按原计划保持 Future/hold。
-- [x] 已创建 `tools/build.ps1`、`tools/test.ps1`、`tools/release.ps1`、`.github/workflows/ci.yml` 和 `installer/HerverDesk.iss`。
+- [x] 已创建 `tools/build.ps1`、`tools/test.ps1`、`tools/release.ps1`、`.github/workflows/ci.yml` 和 `installer/ClearDesker.iss`。
 - [x] 自动验证结果：`pwsh tools/release.ps1` 完成 restore/build/test/publish/package；Release build 0 warning/0 error；测试 16/16；发布产物位于 `artifacts/publish/win-x64`；安装包位于 `artifacts/installer/HerverDesk-Setup-0.1.0-beta.exe`。
 - [x] 启动烟测结果：发布产物进程保持运行 5 秒，无 `%LOCALAPPDATA%\HerverDesk\logs\crash.log`。
 - [x] 安装器验证结果：已通过 winget 安装 Inno Setup 6.7.2；安装包编译成功；静默安装到带空格路径、启动、静默卸载、安装目录清理和启动项残留检查均通过。

@@ -1,6 +1,6 @@
 # Data Model
 
-SQLite file: `%LOCALAPPDATA%\HerverDesk\data\state.db`.
+SQLite file: `%LOCALAPPDATA%\ClearDesker\data\state.db`.
 
 Schema version is stored in `PRAGMA user_version`. The current schema version is `4`.
 
@@ -18,6 +18,6 @@ Schema version is stored in `PRAGMA user_version`. The current schema version is
 
 Version `2` adds per-box `view_mode` for icon grid, small-icon grid, and compact list rendering. Version `3` adds `note_item`; note rows are local application data and are not represented as files on the desktop or inside Folder Portals. Version `4` adds per-box layout locking so boxes can be protected from accidental drag and resize changes.
 
-Portable layout backups use `HerverDesk.LayoutBackup`. Backup version `2` includes text-box notes in a `notes` array so exported text/todo boxes can be restored with their content. Backup version `1` files without notes remain importable.
+Portable layout backups use `ClearDesker.LayoutBackup`. Legacy `HerverDesk.LayoutBackup` files remain importable. Backup version `2` includes text-box notes in a `notes` array so exported text/todo boxes can be restored with their content. Backup version `1` files without notes remain importable.
 
-Settings are stored separately in `%LOCALAPPDATA%\HerverDesk\config\settings.json` so a user can inspect and back them up. Corrupt JSON is copied to `backups/settings.json.*.bad` and replaced with defaults. Corrupt SQLite is moved to `data/backups/state.db.*.bad` and rebuilt.
+Settings are stored separately in `%LOCALAPPDATA%\ClearDesker\config\settings.json` so a user can inspect and back them up. Corrupt JSON is copied to `backups/settings.json.*.bad` and replaced with defaults. Corrupt SQLite is moved to `data/backups/state.db.*.bad` and rebuilt.

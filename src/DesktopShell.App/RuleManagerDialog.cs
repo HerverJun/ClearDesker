@@ -70,7 +70,7 @@ public sealed class RuleManagerDialog : Window
     {
         if (_boxes.Count == 0)
         {
-            MessageBox.Show(this, "Create a standard box before adding rules.", "HerverDesk", MessageBoxButton.OK, MessageBoxImage.Information);
+            MessageBox.Show(this, "Create a standard box before adding rules.", AppIdentity.Product, MessageBoxButton.OK, MessageBoxImage.Information);
             return;
         }
 
@@ -112,7 +112,7 @@ public sealed class RuleManagerDialog : Window
             return;
         }
 
-        if (MessageBox.Show(this, $"Delete rule '{selected.Name}'?", "HerverDesk", MessageBoxButton.YesNo, MessageBoxImage.Question) != MessageBoxResult.Yes)
+        if (MessageBox.Show(this, $"Delete rule '{selected.Name}'?", AppIdentity.Product, MessageBoxButton.YesNo, MessageBoxImage.Question) != MessageBoxResult.Yes)
         {
             return;
         }
@@ -318,13 +318,13 @@ internal sealed class RuleEditDialog : Window
     {
         if (_targetBox.SelectedItem is not BoxChoice target)
         {
-            MessageBox.Show(this, "Choose a target box.", "HerverDesk", MessageBoxButton.OK, MessageBoxImage.Warning);
+            MessageBox.Show(this, "Choose a target box.", AppIdentity.Product, MessageBoxButton.OK, MessageBoxImage.Warning);
             return;
         }
 
         if (!int.TryParse(_priorityBox.Text, NumberStyles.Integer, CultureInfo.InvariantCulture, out var priority))
         {
-            MessageBox.Show(this, "Priority must be a whole number.", "HerverDesk", MessageBoxButton.OK, MessageBoxImage.Warning);
+            MessageBox.Show(this, "Priority must be a whole number.", AppIdentity.Product, MessageBoxButton.OK, MessageBoxImage.Warning);
             return;
         }
 
@@ -335,13 +335,13 @@ internal sealed class RuleEditDialog : Window
 
         if (isShortcut == true && isDirectory == true)
         {
-            MessageBox.Show(this, "A rule cannot be both shortcut and folder.", "HerverDesk", MessageBoxButton.OK, MessageBoxImage.Warning);
+            MessageBox.Show(this, "A rule cannot be both shortcut and folder.", AppIdentity.Product, MessageBoxButton.OK, MessageBoxImage.Warning);
             return;
         }
 
         if (extensions.Count == 0 && string.IsNullOrWhiteSpace(namePattern) && isShortcut is null && isDirectory is null)
         {
-            MessageBox.Show(this, "Add at least one matcher.", "HerverDesk", MessageBoxButton.OK, MessageBoxImage.Warning);
+            MessageBox.Show(this, "Add at least one matcher.", AppIdentity.Product, MessageBoxButton.OK, MessageBoxImage.Warning);
             return;
         }
 

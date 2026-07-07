@@ -2,7 +2,7 @@
 
 Date: 2026-07-05
 
-Goal: move HerverDesk from a beta organizer toward a Coodesker-class desktop utility while preserving clean-room boundaries. This document records public behavioral requirements only; it must not be used to copy proprietary code, assets, formats, or branding.
+Goal: move ClearDesker from a beta organizer toward a Coodesker-class desktop utility while preserving clean-room boundaries. This document records public behavioral requirements only; it must not be used to copy proprietary code, assets, formats, or branding.
 
 ## Public Baseline
 
@@ -16,7 +16,7 @@ Sources:
 
 Observed baseline capabilities:
 
-| Area | Coodesker-class expectation | HerverDesk state after this pass |
+| Area | Coodesker-class expectation | ClearDesker state after this pass |
 |---|---|---|
 | Desktop boxes | Resizable shaded desktop boxes for icons and files | Improved: resizable boxes plus Windows Shell file/app icons instead of text-only type badges |
 | Automatic classification | Rules place shortcuts, directories, images, documents, and other files into chosen boxes | Improved: configurable rules plus preview/apply organize; managed box folders now render as real box contents |
@@ -243,7 +243,7 @@ Observed baseline capabilities:
 
 ## 2026-07-05 Hidden Low-Presence Soak Coverage Pass
 
-- `AppDataPaths.CreateDefault` now honors `HERVERDESK_APPDATA_ROOT`, allowing release diagnostics to run against an isolated app-data tree without touching the user's normal `%LOCALAPPDATA%\HerverDesk`.
+- `AppDataPaths.CreateDefault` now honors `CLEARDESKER_APPDATA_ROOT`, with `HERVERDESK_APPDATA_ROOT` retained as a legacy fallback, allowing release diagnostics to run against an isolated app-data tree without touching the user's normal `%LOCALAPPDATA%\ClearDesker`.
 - `tools/soak.ps1 -HiddenLowPresence` seeds isolated settings with `startMinimizedToTray=true` and `lowPresenceMode=true`, launches the published app with the app-data override, and restores the process environment afterward.
 - This adds automated evidence for the low-presence tray-hidden path, which is closer to how a desktop utility is expected to idle between interactions.
 - Tests now cover the app-data root override behavior; Debug and Release verification both pass at 80/80 tests.
@@ -404,7 +404,7 @@ Observed baseline capabilities:
 ## 2026-07-05 Bounded Crash Log Pass
 
 - Added `BoundedTextLog` for append-only text logs with a retention byte cap.
-- Crash handlers now write `%LOCALAPPDATA%\HerverDesk\logs\crash.log` through the bounded writer instead of unbounded `File.AppendAllText`.
+- Crash handlers now write `%LOCALAPPDATA%\ClearDesker\logs\crash.log` through the bounded writer instead of unbounded `File.AppendAllText`.
 - `crash.log` keeps the newest content up to 1 MB, limiting persistent file growth during repeated exception reporting while preserving recent diagnostics.
 - Storage tests cover newest-content retention and rejection of retention caps below 1 KB.
 - Debug and Release solution builds pass with 0 warnings / 0 errors; tests pass at 114/114.

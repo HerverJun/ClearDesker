@@ -9,10 +9,10 @@ public sealed class UpdateManifestTests
     {
         const string manifest = """
             {
-              "product": "HerverDesk",
+              "product": "ClearDesker",
               "version": "0.2.0",
               "signed": true,
-              "installerUrl": "HerverDesk-Setup-0.2.0.exe",
+              "installerUrl": "ClearDesker-Setup-0.2.0.exe",
               "installerSha256": "abc123",
               "releaseNotesUrl": "notes.html"
             }
@@ -25,7 +25,7 @@ public sealed class UpdateManifestTests
 
         Assert.Equal(UpdateCheckStatus.UpdateAvailable, result.Status);
         Assert.Equal("0.2.0", result.LatestVersion);
-        Assert.Equal("https://example.test/releases/HerverDesk-Setup-0.2.0.exe", result.DownloadUrl);
+        Assert.Equal("https://example.test/releases/ClearDesker-Setup-0.2.0.exe", result.DownloadUrl);
         Assert.Equal("https://example.test/releases/notes.html", result.ReleaseNotesUrl);
         Assert.Equal("abc123", result.InstallerSha256);
         Assert.True(result.IsSigned);
@@ -36,7 +36,7 @@ public sealed class UpdateManifestTests
     {
         const string manifest = """
             {
-              "product": "HerverDesk",
+              "product": "ClearDesker",
               "version": "0.1.0-beta"
             }
             """;
@@ -51,9 +51,9 @@ public sealed class UpdateManifestTests
     {
         const string manifest = """
             {
-              "product": "HerverDesk",
+              "product": "ClearDesker",
               "version": "0.2.0",
-              "installerUrl": "HerverDesk-Setup-0.2.0.exe",
+              "installerUrl": "ClearDesker-Setup-0.2.0.exe",
               "signing": {
                 "installer": {
                   "isValid": true,

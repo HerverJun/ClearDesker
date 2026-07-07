@@ -79,7 +79,7 @@ public static class UpdateManifestEvaluator
                     ReleaseNotesUrl = releaseNotesUrl,
                     InstallerSha256 = installerSha256,
                     IsSigned = isSigned,
-                    Message = $"HerverDesk is up to date ({currentVersion})."
+                    Message = $"{expectedProduct} is up to date ({currentVersion})."
                 };
             }
 
@@ -92,7 +92,7 @@ public static class UpdateManifestEvaluator
                 ReleaseNotesUrl = releaseNotesUrl,
                 InstallerSha256 = installerSha256,
                 IsSigned = isSigned,
-                Message = $"HerverDesk {latestVersion} is available."
+                Message = $"{expectedProduct} {latestVersion} is available."
             };
         }
         catch (JsonException ex)

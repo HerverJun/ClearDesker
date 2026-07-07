@@ -1,6 +1,6 @@
 # Architecture
 
-HerverDesk is split into small projects with one-way dependencies:
+ClearDesker is split into small projects with one-way dependencies:
 
 | Project | Responsibility |
 |---|---|

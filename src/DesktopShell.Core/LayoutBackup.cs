@@ -7,7 +7,7 @@ public sealed record LayoutBackup
 {
     public string Format { get; init; } = LayoutBackupCodec.FormatName;
     public int Version { get; init; } = LayoutBackupCodec.CurrentVersion;
-    public string ExportedBy { get; init; } = "HerverDesk";
+    public string ExportedBy { get; init; } = AppIdentity.Product;
     public DateTimeOffset ExportedUtc { get; init; } = DateTimeOffset.UtcNow;
     public string WorkspaceId { get; init; } = WorkspaceDefaults.DefaultWorkspaceId;
     public string MonitorSignature { get; init; } = "";
@@ -17,7 +17,8 @@ public sealed record LayoutBackup
 
 public static class LayoutBackupCodec
 {
-    public const string FormatName = "HerverDesk.LayoutBackup";
+    public const string FormatName = "ClearDesker.LayoutBackup";
+    public const string LegacyFormatName = "HerverDesk.LayoutBackup";
     public const int CurrentVersion = 2;
 
     private static readonly JsonSerializerOptions SerializerOptions = CreateSerializerOptions();
@@ -85,7 +86,8 @@ public static class LayoutBackupCodec
             throw new InvalidDataException("Layout backup is empty or invalid.");
         }
 
-        if (!string.Equals(backup.Format, FormatName, StringComparison.Ordinal))
+        if (!string.Equals(backup.Format, FormatName, StringComparison.Ordinal) &&
+            !string.Equals(backup.Format, LegacyFormatName, StringComparison.Ordinal))
         {
             throw new InvalidDataException("Layout backup format is not supported.");
         }

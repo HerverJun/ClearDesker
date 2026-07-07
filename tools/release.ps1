@@ -7,12 +7,14 @@ $ErrorActionPreference = "Stop"
 $root = Split-Path -Parent $PSScriptRoot
 Set-Location $root
 $version = "0.1.0-beta"
-$installerPath = Join-Path $root "artifacts\installer\HerverDesk-Setup-$version.exe"
-$manifestPath = Join-Path $root "artifacts\HerverDesk-$version-$Runtime-manifest.json"
+$productName = "ClearDesker"
+$installerPath = Join-Path $root "artifacts\installer\$productName-Setup-$version.exe"
+$manifestPath = Join-Path $root "artifacts\$productName-$version-$Runtime-manifest.json"
 
 function Get-SignTool {
-  if ($env:HERVERDESK_SIGNTOOL -and (Test-Path $env:HERVERDESK_SIGNTOOL)) {
-    return (Get-Item $env:HERVERDESK_SIGNTOOL)
+  $signToolPath = if ($env:CLEARDESKER_SIGNTOOL) { $env:CLEARDESKER_SIGNTOOL } else { $env:HERVERDESK_SIGNTOOL }
+  if ($signToolPath -and (Test-Path $signToolPath)) {
+    return (Get-Item $signToolPath)
   }
 
   $fromPath = Get-Command signtool.exe -ErrorAction SilentlyContinue
@@ -47,21 +49,24 @@ function Invoke-OptionalSign {
     return
   }
 
-  $timestampUrl = if ($env:HERVERDESK_TIMESTAMP_URL) { $env:HERVERDESK_TIMESTAMP_URL } else { "http://timestamp.digicert.com" }
-  if ($env:HERVERDESK_SIGN_CERT_SHA1) {
-    & $signtool.FullName sign /fd SHA256 /td SHA256 /tr $timestampUrl /sha1 $env:HERVERDESK_SIGN_CERT_SHA1 $Path
+  $timestampUrl = if ($env:CLEARDESKER_TIMESTAMP_URL) { $env:CLEARDESKER_TIMESTAMP_URL } elseif ($env:HERVERDESK_TIMESTAMP_URL) { $env:HERVERDESK_TIMESTAMP_URL } else { "http://timestamp.digicert.com" }
+  $signCertSha1 = if ($env:CLEARDESKER_SIGN_CERT_SHA1) { $env:CLEARDESKER_SIGN_CERT_SHA1 } else { $env:HERVERDESK_SIGN_CERT_SHA1 }
+  if ($signCertSha1) {
+    & $signtool.FullName sign /fd SHA256 /td SHA256 /tr $timestampUrl /sha1 $signCertSha1 $Path
     if ($LASTEXITCODE -ne 0) {
       throw "signtool.exe failed with exit code $LASTEXITCODE for $Path"
     }
     return
   }
 
-  if ($env:HERVERDESK_SIGN_PFX -and (Test-Path $env:HERVERDESK_SIGN_PFX)) {
-    if (-not $env:HERVERDESK_SIGN_PFX_PASSWORD) {
-      throw "HERVERDESK_SIGN_PFX_PASSWORD is required when HERVERDESK_SIGN_PFX is set."
+  $signPfx = if ($env:CLEARDESKER_SIGN_PFX) { $env:CLEARDESKER_SIGN_PFX } else { $env:HERVERDESK_SIGN_PFX }
+  if ($signPfx -and (Test-Path $signPfx)) {
+    $signPfxPassword = if ($env:CLEARDESKER_SIGN_PFX_PASSWORD) { $env:CLEARDESKER_SIGN_PFX_PASSWORD } else { $env:HERVERDESK_SIGN_PFX_PASSWORD }
+    if (-not $signPfxPassword) {
+      throw "CLEARDESKER_SIGN_PFX_PASSWORD is required when CLEARDESKER_SIGN_PFX is set."
     }
 
-    & $signtool.FullName sign /fd SHA256 /td SHA256 /tr $timestampUrl /f $env:HERVERDESK_SIGN_PFX /p $env:HERVERDESK_SIGN_PFX_PASSWORD $Path
+    & $signtool.FullName sign /fd SHA256 /td SHA256 /tr $timestampUrl /f $signPfx /p $signPfxPassword $Path
     if ($LASTEXITCODE -ne 0) {
       throw "signtool.exe failed with exit code $LASTEXITCODE for $Path"
     }
@@ -139,17 +144,17 @@ function New-ReleaseManifest {
   $appSignature = Get-AuthenticodeSummary $appExecutablePath
   $installerSignature = Get-AuthenticodeSummary $InstallerPath
   $installerSigned = [bool]($installerSignature.exists -and $installerSignature.isValid)
-  $signingRequested = [bool]($env:HERVERDESK_SIGN_CERT_SHA1 -or $env:HERVERDESK_SIGN_PFX)
+  $signingRequested = [bool]($env:CLEARDESKER_SIGN_CERT_SHA1 -or $env:CLEARDESKER_SIGN_PFX -or $env:HERVERDESK_SIGN_CERT_SHA1 -or $env:HERVERDESK_SIGN_PFX)
 
   $manifest = [pscustomobject]@{
-    product = "HerverDesk"
+    product = $productName
     version = $version
     runtime = $Runtime
     generatedUtc = (Get-Date).ToUniversalTime().ToString("o")
     signed = $installerSigned
-    installerUrl = if ($env:HERVERDESK_UPDATE_INSTALLER_URL) { $env:HERVERDESK_UPDATE_INSTALLER_URL } else { $null }
+    installerUrl = if ($env:CLEARDESKER_UPDATE_INSTALLER_URL) { $env:CLEARDESKER_UPDATE_INSTALLER_URL } elseif ($env:HERVERDESK_UPDATE_INSTALLER_URL) { $env:HERVERDESK_UPDATE_INSTALLER_URL } else { $null }
     installerSha256 = $installerSha256
-    releaseNotesUrl = if ($env:HERVERDESK_RELEASE_NOTES_URL) { $env:HERVERDESK_RELEASE_NOTES_URL } else { $null }
+    releaseNotesUrl = if ($env:CLEARDESKER_RELEASE_NOTES_URL) { $env:CLEARDESKER_RELEASE_NOTES_URL } elseif ($env:HERVERDESK_RELEASE_NOTES_URL) { $env:HERVERDESK_RELEASE_NOTES_URL } else { $null }
     signing = [pscustomobject]@{
       requested = $signingRequested
       appExecutable = $appSignature
@@ -207,7 +212,7 @@ if (-not $iscc) {
 }
 
 if ($iscc) {
-  & $iscc.FullName (Join-Path $root "installer\HerverDesk.iss")
+  & $iscc.FullName (Join-Path $root "installer\ClearDesker.iss")
   if ($LASTEXITCODE -ne 0) {
     throw "ISCC.exe failed with exit code $LASTEXITCODE."
   }

@@ -574,7 +574,7 @@ public partial class MainWindow : Window
             var choice = MessageBox.Show(
                 this,
                 $"Delete '{box.Title}'?{Environment.NewLine}{Environment.NewLine}Choose Yes to move its managed items back to the desktop first. Choose No to remove only the box and leave the folder in place.",
-                "HerverDesk",
+                AppIdentity.Product,
                 MessageBoxButton.YesNoCancel,
                 MessageBoxImage.Question);
             if (choice == MessageBoxResult.Cancel)
@@ -588,7 +588,7 @@ public partial class MainWindow : Window
                 return;
             }
         }
-        else if (MessageBox.Show(this, $"Delete '{box.Title}'?", "HerverDesk", MessageBoxButton.YesNo, MessageBoxImage.Question) != MessageBoxResult.Yes)
+        else if (MessageBox.Show(this, $"Delete '{box.Title}'?", AppIdentity.Product, MessageBoxButton.YesNo, MessageBoxImage.Question) != MessageBoxResult.Yes)
         {
             return;
         }
@@ -781,7 +781,7 @@ public partial class MainWindow : Window
             var choice = MessageBox.Show(
                 this,
                 $"'{box.Title}' already has a background image.{Environment.NewLine}{Environment.NewLine}Choose Yes to select a new image. Choose No to clear the current image.",
-                "HerverDesk",
+                AppIdentity.Product,
                 MessageBoxButton.YesNoCancel,
                 MessageBoxImage.Question);
 
@@ -1247,10 +1247,10 @@ public partial class MainWindow : Window
         {
             AddExtension = true,
             DefaultExt = ".json",
-            FileName = $"herverdesk-layout-{DateTime.Now:yyyyMMdd-HHmmss}.json",
-            Filter = "HerverDesk layout (*.json)|*.json|All files (*.*)|*.*",
+            FileName = $"cleardesker-layout-{DateTime.Now:yyyyMMdd-HHmmss}.json",
+            Filter = "ClearDesker layout (*.json)|*.json|All files (*.*)|*.*",
             OverwritePrompt = true,
-            Title = "Export HerverDesk layout"
+            Title = "Export ClearDesker layout"
         };
 
         if (dialog.ShowDialog(this) != true)
@@ -1295,9 +1295,9 @@ public partial class MainWindow : Window
         {
             CheckFileExists = true,
             DefaultExt = ".json",
-            Filter = "HerverDesk layout (*.json)|*.json|JSON files (*.json)|*.json|All files (*.*)|*.*",
+            Filter = "ClearDesker layout (*.json)|*.json|JSON files (*.json)|*.json|All files (*.*)|*.*",
             Multiselect = false,
-            Title = "Import HerverDesk layout"
+            Title = "Import ClearDesker layout"
         };
 
         if (dialog.ShowDialog(this) != true)
@@ -1732,15 +1732,15 @@ public partial class MainWindow : Window
                 MessageBox.Show(
                     this,
                     "Set an update manifest URL in Settings before checking for updates.",
-                    "HerverDesk Updates",
+                    $"{AppIdentity.Product} Updates",
                     MessageBoxButton.OK,
                     MessageBoxImage.Information);
                 UpdateStatus("Update URL not configured.");
                 break;
 
             case UpdateCheckStatus.UpToDate:
-                MessageBox.Show(this, result.Message, "HerverDesk Updates", MessageBoxButton.OK, MessageBoxImage.Information);
-                UpdateStatus("HerverDesk is up to date.");
+                MessageBox.Show(this, result.Message, $"{AppIdentity.Product} Updates", MessageBoxButton.OK, MessageBoxImage.Information);
+                UpdateStatus($"{AppIdentity.Product} is up to date.");
                 break;
 
             case UpdateCheckStatus.UpdateAvailable:
@@ -1748,7 +1748,7 @@ public partial class MainWindow : Window
                 break;
 
             default:
-                MessageBox.Show(this, result.Message, "HerverDesk Updates", MessageBoxButton.OK, MessageBoxImage.Warning);
+                MessageBox.Show(this, result.Message, $"{AppIdentity.Product} Updates", MessageBoxButton.OK, MessageBoxImage.Warning);
                 UpdateStatus("Update check failed.");
                 break;
         }
@@ -1773,17 +1773,17 @@ public partial class MainWindow : Window
         {
             lines.Add("");
             lines.Add("No download URL was provided in the manifest.");
-            MessageBox.Show(this, string.Join(Environment.NewLine, lines), "HerverDesk Updates", MessageBoxButton.OK, MessageBoxImage.Information);
+            MessageBox.Show(this, string.Join(Environment.NewLine, lines), $"{AppIdentity.Product} Updates", MessageBoxButton.OK, MessageBoxImage.Information);
             UpdateStatus($"Update available: {result.LatestVersion}.");
             return;
         }
 
         lines.Add("");
-        lines.Add("Open the download link now? HerverDesk will not install updates automatically.");
+        lines.Add($"Open the download link now? {AppIdentity.Product} will not install updates automatically.");
         if (MessageBox.Show(
                 this,
                 string.Join(Environment.NewLine, lines),
-                "HerverDesk Updates",
+                $"{AppIdentity.Product} Updates",
                 MessageBoxButton.YesNo,
                 MessageBoxImage.Information) == MessageBoxResult.Yes)
         {
@@ -2162,7 +2162,7 @@ public partial class MainWindow : Window
             return;
         }
 
-        if (MessageBox.Show(this, "Delete this note?", "HerverDesk", MessageBoxButton.YesNo, MessageBoxImage.Question) != MessageBoxResult.Yes)
+        if (MessageBox.Show(this, "Delete this note?", AppIdentity.Product, MessageBoxButton.YesNo, MessageBoxImage.Question) != MessageBoxResult.Yes)
         {
             return;
         }
@@ -2439,7 +2439,7 @@ public partial class MainWindow : Window
 
         e.Cancel = true;
         HideOverlay();
-        _tray.Notify("HerverDesk", "Still running in the notification area.");
+        _tray.Notify(AppIdentity.Product, "Still running in the notification area.");
         _ = TryAppendLifecycleAuditAsync(
             "HideToTray",
             "Succeeded",
@@ -2751,7 +2751,7 @@ public partial class MainWindow : Window
         var targetPath = Path.Combine(directory, SafeDirectoryName(nextName.Trim()));
         if (File.Exists(targetPath) || Directory.Exists(targetPath))
         {
-            MessageBox.Show(this, "An item with that name already exists.", "HerverDesk", MessageBoxButton.OK, MessageBoxImage.Warning);
+            MessageBox.Show(this, "An item with that name already exists.", AppIdentity.Product, MessageBoxButton.OK, MessageBoxImage.Warning);
             return;
         }
 

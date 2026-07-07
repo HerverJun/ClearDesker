@@ -4,7 +4,8 @@ namespace DesktopShell.Storage;
 
 public sealed record AppDataPaths
 {
-    public const string RootOverrideEnvironmentVariable = "HERVERDESK_APPDATA_ROOT";
+    public const string RootOverrideEnvironmentVariable = "CLEARDESKER_APPDATA_ROOT";
+    public const string LegacyRootOverrideEnvironmentVariable = "HERVERDESK_APPDATA_ROOT";
 
     public string RootDirectory { get; init; } = "";
     public string ConfigDirectory { get; init; } = "";
@@ -14,9 +15,11 @@ public sealed record AppDataPaths
     public string SettingsPath { get; init; } = "";
     public string DatabasePath { get; init; } = "";
 
-    public static AppDataPaths CreateDefault(string productName = "HerverDesk")
+    public static AppDataPaths CreateDefault(string productName = AppIdentity.Product)
     {
-        var rootOverride = Environment.GetEnvironmentVariable(RootOverrideEnvironmentVariable);
+        var rootOverride =
+            Environment.GetEnvironmentVariable(RootOverrideEnvironmentVariable) ??
+            Environment.GetEnvironmentVariable(LegacyRootOverrideEnvironmentVariable);
         if (!string.IsNullOrWhiteSpace(rootOverride))
         {
             return Create(rootOverride);
