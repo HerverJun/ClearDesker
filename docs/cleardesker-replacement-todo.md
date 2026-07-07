@@ -64,8 +64,8 @@
 - [x] layout backup 新格式改为 `ClearDesker.LayoutBackup`，旧格式继续可导入。
 - [x] 安装包、release manifest、installer verify、soak 默认路径改为 ClearDesker。
 - [x] 主窗口、消息框、更新提示、导入导出文案改为 ClearDesker。
-- [ ] 补充旧 `%LOCALAPPDATA%\HerverDesk` 自动发现/迁移提示，而不是静默覆盖。
-- [ ] 增加迁移测试：旧 appdata root、旧 layout backup、旧 release env var。
+- [x] 补充旧 `%LOCALAPPDATA%\HerverDesk` 自动发现/迁移提示，而不是静默覆盖。
+- [x] 增加迁移测试：旧 appdata root、旧 layout backup、旧 release env var。
 - [ ] 决定是否在下一阶段重命名解决方案/程序集输出；当前不作为 P0 必须项。
 
 验收：

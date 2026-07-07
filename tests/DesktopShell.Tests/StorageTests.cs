@@ -10,9 +10,11 @@ public sealed class StorageTests
     {
         using var temp = new TempDirectory();
         var previous = Environment.GetEnvironmentVariable(AppDataPaths.RootOverrideEnvironmentVariable);
+        var previousLegacy = Environment.GetEnvironmentVariable(AppDataPaths.LegacyRootOverrideEnvironmentVariable);
         try
         {
             Environment.SetEnvironmentVariable(AppDataPaths.RootOverrideEnvironmentVariable, temp.Path);
+            Environment.SetEnvironmentVariable(AppDataPaths.LegacyRootOverrideEnvironmentVariable, null);
 
             var paths = AppDataPaths.CreateDefault();
 
@@ -22,6 +24,29 @@ public sealed class StorageTests
         finally
         {
             Environment.SetEnvironmentVariable(AppDataPaths.RootOverrideEnvironmentVariable, previous);
+            Environment.SetEnvironmentVariable(AppDataPaths.LegacyRootOverrideEnvironmentVariable, previousLegacy);
+        }
+    }
+
+    [Fact]
+    public void AppDataPaths_CreateDefaultHonorsLegacyRootOverrideEnvironment()
+    {
+        using var temp = new TempDirectory();
+        var previous = Environment.GetEnvironmentVariable(AppDataPaths.RootOverrideEnvironmentVariable);
+        var previousLegacy = Environment.GetEnvironmentVariable(AppDataPaths.LegacyRootOverrideEnvironmentVariable);
+        try
+        {
+            Environment.SetEnvironmentVariable(AppDataPaths.RootOverrideEnvironmentVariable, null);
+            Environment.SetEnvironmentVariable(AppDataPaths.LegacyRootOverrideEnvironmentVariable, temp.Path);
+
+            var paths = AppDataPaths.CreateDefault();
+
+            Assert.Equal(Path.GetFullPath(temp.Path).TrimEnd(Path.DirectorySeparatorChar), Path.GetFullPath(paths.RootDirectory).TrimEnd(Path.DirectorySeparatorChar));
+        }
+        finally
+        {
+            Environment.SetEnvironmentVariable(AppDataPaths.RootOverrideEnvironmentVariable, previous);
+            Environment.SetEnvironmentVariable(AppDataPaths.LegacyRootOverrideEnvironmentVariable, previousLegacy);
         }
     }
 
@@ -31,9 +56,11 @@ public sealed class StorageTests
         using var temp = new TempDirectory();
         using var explicitRoot = new TempDirectory();
         var previous = Environment.GetEnvironmentVariable(AppDataPaths.RootOverrideEnvironmentVariable);
+        var previousLegacy = Environment.GetEnvironmentVariable(AppDataPaths.LegacyRootOverrideEnvironmentVariable);
         try
         {
             Environment.SetEnvironmentVariable(AppDataPaths.RootOverrideEnvironmentVariable, temp.Path);
+            Environment.SetEnvironmentVariable(AppDataPaths.LegacyRootOverrideEnvironmentVariable, temp.Path);
 
             var paths = AppDataPaths.Create(explicitRoot.Path);
 
@@ -42,7 +69,51 @@ public sealed class StorageTests
         finally
         {
             Environment.SetEnvironmentVariable(AppDataPaths.RootOverrideEnvironmentVariable, previous);
+            Environment.SetEnvironmentVariable(AppDataPaths.LegacyRootOverrideEnvironmentVariable, previousLegacy);
         }
+    }
+
+    [Fact]
+    public async Task AppDataMigration_OffersLegacyCopyOnlyWhenCurrentHasNoData()
+    {
+        using var currentRoot = new TempDirectory();
+        using var legacyRoot = new TempDirectory();
+        var current = AppDataPaths.Create(Path.Combine(currentRoot.Path, "ClearDesker"));
+        var legacy = AppDataPaths.Create(Path.Combine(legacyRoot.Path, "HerverDesk"));
+        legacy.EnsureCreated();
+        await File.WriteAllTextAsync(legacy.SettingsPath, "{}");
+
+        var candidate = AppDataMigration.Evaluate(current, legacy);
+
+        Assert.True(candidate.ShouldOfferMigration);
+
+        current.EnsureCreated();
+        await File.WriteAllTextAsync(current.SettingsPath, "{}");
+        var blocked = AppDataMigration.Evaluate(current, legacy);
+
+        Assert.False(blocked.ShouldOfferMigration);
+    }
+
+    [Fact]
+    public async Task AppDataMigration_CopiesLegacyDataWithoutDeletingSource()
+    {
+        using var currentRoot = new TempDirectory();
+        using var legacyRoot = new TempDirectory();
+        var current = AppDataPaths.Create(Path.Combine(currentRoot.Path, "ClearDesker"));
+        var legacy = AppDataPaths.Create(Path.Combine(legacyRoot.Path, "HerverDesk"));
+        legacy.EnsureCreated();
+        await File.WriteAllTextAsync(legacy.SettingsPath, "{\"startWithWindows\":false}");
+        await File.WriteAllTextAsync(legacy.DatabasePath, "legacy db");
+        var nestedBackup = Path.Combine(legacy.BackupDirectory, "settings.json.legacy.bad");
+        await File.WriteAllTextAsync(nestedBackup, "bad settings");
+
+        AppDataMigration.CopyLegacyData(AppDataMigration.Evaluate(current, legacy));
+
+        Assert.True(File.Exists(current.SettingsPath));
+        Assert.True(File.Exists(current.DatabasePath));
+        Assert.True(File.Exists(Path.Combine(current.BackupDirectory, "settings.json.legacy.bad")));
+        Assert.True(File.Exists(legacy.SettingsPath));
+        Assert.True(File.Exists(legacy.DatabasePath));
     }
 
     [Fact]

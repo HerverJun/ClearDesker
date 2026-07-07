@@ -25,11 +25,16 @@ public sealed record AppDataPaths
             return Create(rootOverride);
         }
 
-        var root = Path.Combine(
-            Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
-            productName);
+        return CreateLocalAppData(productName);
+    }
 
-        return Create(root);
+    public static AppDataPaths CreateLocalAppData(string productName)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(productName);
+
+        return Create(Path.Combine(
+            Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
+            productName));
     }
 
     public static AppDataPaths Create(string root)
@@ -64,6 +69,77 @@ public sealed record AppDataPaths
     {
         var timestamp = DateTimeOffset.UtcNow.ToString("yyyyMMdd-HHmmss", System.Globalization.CultureInfo.InvariantCulture);
         return Path.Combine(BackupDirectory, $"{fileName}.{timestamp}.{suffix}");
+    }
+}
+
+public sealed record AppDataMigrationCandidate(
+    AppDataPaths Current,
+    AppDataPaths Legacy,
+    bool HasCurrentData,
+    bool HasLegacyData)
+{
+    public bool ShouldOfferMigration =>
+        HasLegacyData &&
+        !HasCurrentData &&
+        !string.Equals(
+            Path.GetFullPath(Current.RootDirectory).TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar),
+            Path.GetFullPath(Legacy.RootDirectory).TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar),
+            StringComparison.OrdinalIgnoreCase);
+}
+
+public static class AppDataMigration
+{
+    public static AppDataMigrationCandidate Evaluate(AppDataPaths current, AppDataPaths legacy)
+    {
+        ArgumentNullException.ThrowIfNull(current);
+        ArgumentNullException.ThrowIfNull(legacy);
+
+        return new AppDataMigrationCandidate(
+            current,
+            legacy,
+            HasUserData(current),
+            HasUserData(legacy));
+    }
+
+    public static void CopyLegacyData(AppDataMigrationCandidate candidate)
+    {
+        ArgumentNullException.ThrowIfNull(candidate);
+        if (!candidate.ShouldOfferMigration)
+        {
+            return;
+        }
+
+        CopyDirectory(candidate.Legacy.RootDirectory, candidate.Current.RootDirectory);
+    }
+
+    private static bool HasUserData(AppDataPaths paths)
+    {
+        if (File.Exists(paths.SettingsPath) || File.Exists(paths.DatabasePath))
+        {
+            return true;
+        }
+
+        return Directory.Exists(paths.BackupDirectory) &&
+            Directory.EnumerateFileSystemEntries(paths.BackupDirectory).Any();
+    }
+
+    private static void CopyDirectory(string sourceDirectory, string targetDirectory)
+    {
+        Directory.CreateDirectory(targetDirectory);
+
+        foreach (var directory in Directory.EnumerateDirectories(sourceDirectory, "*", SearchOption.AllDirectories))
+        {
+            var relativePath = Path.GetRelativePath(sourceDirectory, directory);
+            Directory.CreateDirectory(Path.Combine(targetDirectory, relativePath));
+        }
+
+        foreach (var file in Directory.EnumerateFiles(sourceDirectory, "*", SearchOption.AllDirectories))
+        {
+            var relativePath = Path.GetRelativePath(sourceDirectory, file);
+            var targetPath = Path.Combine(targetDirectory, relativePath);
+            Directory.CreateDirectory(Path.GetDirectoryName(targetPath) ?? targetDirectory);
+            File.Copy(file, targetPath, overwrite: false);
+        }
     }
 }
 

@@ -30,6 +30,7 @@ public partial class App : System.Windows.Application
         }
 
         var paths = AppDataPaths.CreateDefault();
+        TryMigrateLegacyAppData(paths);
         paths.EnsureCreated();
         RegisterCrashHandlers(paths);
 
@@ -39,6 +40,46 @@ public partial class App : System.Windows.Application
         var window = _composition.MainWindow;
         MainWindow = window;
         window.Show();
+    }
+
+    private static void TryMigrateLegacyAppData(AppDataPaths paths)
+    {
+        if (!string.IsNullOrWhiteSpace(Environment.GetEnvironmentVariable(AppDataPaths.RootOverrideEnvironmentVariable)) ||
+            !string.IsNullOrWhiteSpace(Environment.GetEnvironmentVariable(AppDataPaths.LegacyRootOverrideEnvironmentVariable)))
+        {
+            return;
+        }
+
+        var legacyPaths = AppDataPaths.CreateLocalAppData(AppIdentity.LegacyProduct);
+        var candidate = AppDataMigration.Evaluate(paths, legacyPaths);
+        if (!candidate.ShouldOfferMigration)
+        {
+            return;
+        }
+
+        var choice = MessageBox.Show(
+            $"{AppIdentity.Product} found existing {AppIdentity.LegacyProduct} data.{Environment.NewLine}{Environment.NewLine}Copy it into the new {AppIdentity.Product} data folder now? The old data will be left in place.",
+            AppIdentity.Product,
+            MessageBoxButton.YesNo,
+            MessageBoxImage.Question);
+
+        if (choice != MessageBoxResult.Yes)
+        {
+            return;
+        }
+
+        try
+        {
+            AppDataMigration.CopyLegacyData(candidate);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or NotSupportedException)
+        {
+            MessageBox.Show(
+                $"The {AppIdentity.LegacyProduct} data could not be copied: {ex.Message}",
+                AppIdentity.Product,
+                MessageBoxButton.OK,
+                MessageBoxImage.Warning);
+        }
     }
 
     protected override void OnExit(ExitEventArgs e)
